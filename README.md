@@ -1,48 +1,69 @@
 # Campfire
 
-A tiny raccoon keeps you company while your files download. The fire grows with progress, and each finished file earns a toasted marshmallow.
+**A cozy download manager for Windows, with a tiny raccoon to keep you company.**
 
-[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 25-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.1.0/Campfire-demo.mp4) · [All releases](https://github.com/ayushagarwal-code/campfire/releases)
+Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link into the app. A pixel-art fire grows as the download progresses. When the file lands, the raccoon toasts a marshmallow for your collection.
 
-![Campfire showing a lakeside campsite and a completed download](docs/campfire.png)
+[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 25-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.1.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
 
-## First run
+![Campfire showing the download list beneath a lakeside campsite at sunset](docs/campfire.png)
 
-Run `Campfire-Setup-x64.exe` on 64-bit Windows. The installer registers Campfire for your Windows account. It opens in a small always-on-top window when you sign in. Turn off **Settings → Start with Windows** any time.
+## What you can do
 
-**Versions 0.1.0 and 0.2.0 have no Windows publisher certificate.** Windows may show an unknown publisher or SmartScreen warning. The release includes SHA-256 checksums for the installer and ZIP. To compare your download with the published checksum, run `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell.
+- **Keep working in mini mode.** Pin the campsite above other windows and check progress, speed and time remaining at a glance.
+- **Manage several files.** Pause, resume or cancel a transfer. Jump straight to a finished file in Explorer. If a name is already taken, Campfire adds a number to preserve the original file.
+- **Make the campsite yours.** Switch on crackling fire sounds, reduce motion or keep the scene quiet. Each completed file adds one marshmallow. Clearing the list keeps your files and rewards.
+- **Pick up at sign-in.** The installer starts Campfire in mini mode when you sign in to Windows. Switch off **Settings → Start with Windows** whenever you like.
 
-To try Campfire without installing, extract the entire [ZIP](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-windows-x64.zip) and run `Campfire.exe`. Startup is opt-in for this copy. Turn it off before moving the folder. Updating from the ZIP installs the new version in the regular Windows install location. Use that installed copy going forward.
+## Get started
+
+| If you want to… | Here's how |
+| --- | --- |
+| Install Campfire | Run the [Windows x64 installer](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe). It includes the Chrome and Edge extension. |
+| Update from an earlier version | Open **Settings → Check for updates**, download the new version, then choose **Restart and update**. |
+| Start a download by hand | Drag in an HTTP or HTTPS file link, paste it with **Ctrl+V**, or press **Ctrl+N** to open **New download**. |
+| Choose where files go | Open **Settings → Download folder → Change**. Browser downloads taken over by Campfire use this folder too. |
+| Try it without installation | Extract the whole [Windows ZIP](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-windows-x64.zip) and open `Campfire.exe`. Use the installer to connect a browser. |
+
+> **Windows signing notice**
+>
+> Releases v0.1.0 and v0.2.0 lack a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
 
 ## Connect Chrome or Microsoft Edge
 
-Use the Windows installer or update in the app to v0.2.0. The installer registers a local helper for your Windows account and includes the extension. The ZIP alone does not register the helper.
+The extension comes with **Campfire v0.2.0 and later**. Enable it once in each browser profile where you want automatic capture.
 
-1. Open **Campfire → Settings → Browser downloads → Set up**. Click **Copy path**.
-2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`. Turn on **Developer mode** and select **Load unpacked**.
-3. Paste the copied path in the folder picker and select the **extension** folder. Do this once per browser profile. Managed browsers may require administrator approval.
-4. Open the Campfire extension and select **Check connection**. This can start the app in mini mode. **Capture downloads** is on by default. Turn it off in the extension to keep everything in that browser.
+1. In Campfire, open **Settings → Browser downloads → Set up** and click **Copy path**.
+2. Enter `chrome://extensions` in Chrome or `edge://extensions` in Edge.
+3. Turn on **Developer mode** and choose **Load unpacked**. Paste the copied path into the folder picker and select the **extension** folder.
+4. Open **Campfire for Windows** from your browser's Extensions menu and choose **Check connection**. This can open Campfire in mini mode.
+5. Try a direct download, such as a ZIP from a public website. Look for the **Browser** label in the Campfire list.
 
-Start a normal download on a website. When possible, Campfire briefly pauses the browser's download and checks the direct file response and destination. After the app accepts the transfer, the extension cancels the browser copy. The browser can show a canceled entry. Watch, pause or cancel the transfer in Campfire. The file lands in Campfire's download folder.
+![Campfire’s browser setup dialog showing where to copy the extension folder path](docs/browser-setup.png)
 
-The browser handles files that require cookies or sign-in, blocked or unsafe file types, scripts and installers, private-network URLs, nonstandard ports, private windows, blob links and files that finish too quickly to transfer. If Campfire is unavailable or the response differs, the browser keeps the download. A failure after handoff may require retrying in Campfire or visiting the site again.
+**To turn it off**, open the extension and switch off **Capture downloads**. To disconnect permanently, remove the extension from that browser. Managed browsers may require administrator approval for unpacked extensions.
 
-The extension uses downloads, native messaging and local extension storage. It sends the proposed final URL, filename, size and file type to the local app. It has no access to browser cookies or page contents. Automatic links can include temporary tokens. Campfire keeps these links in memory only, so unfinished browser downloads need to be restarted from the site after quitting.
+### Which files go where?
 
-## Start a download manually
+| What you download | What happens |
+| --- | --- |
+| A supported direct file, such as a ZIP, photo or PDF | Campfire checks the server response and destination, then takes over the transfer. |
+| A file that requires browser cookies, a sign-in or a generated blob link | The browser keeps the download. |
+| An installer, script, flagged file, private-network link or nonstandard port | The browser handles its own security checks. |
+| A file that finishes before capture, or a transfer Campfire cannot accept | The download stays in the browser. |
 
-1. Drop a direct HTTP or HTTPS file link onto the window, paste it with **Ctrl+V**, or choose **New download** with **Ctrl+N**.
-2. Pick a destination and start the download. Existing files are preserved by choosing a new name for duplicates.
-3. Switch to mini mode to keep the fire in view while you work. Turn on ambient sound with the speaker, or reduce motion in Settings.
-4. Click the folder next to a finished file to find it in Explorer. Clearing completed entries keeps your files and marshmallows.
+The extension briefly pauses an eligible download. After Campfire accepts the file, the extension cancels the browser copy. A **Canceled** entry in the browser is normal if the file appears in Campfire. Only the Campfire copy should finish.
 
-Pause holds the current connection. If the server disconnects or you quit before the transfer finishes, retry starts from the beginning. Links that require browser cookies may need a fresh direct link.
+For more details, see [how the extension works](docs/browser-extension.md) and [what Campfire stores](PRIVACY.md).
 
-## Updates and local data
+## Updates and troubleshooting
 
-Campfire checks GitHub Releases at launch and daily while open. Automatic checks are optional. In **Settings**, choose **Check for updates**, **Download v…**, then **Restart and update**. Finish or cancel active and paused downloads before restarting. Campfire verifies the installer signature against its embedded update key and checks the file again before launching it.
+Campfire checks GitHub Releases at launch and daily while open. You can disable automatic checks in Settings. Each update is checked against Campfire's embedded verification key, then verified again before installation. Finish or cancel active and paused transfers before restarting.
 
-Files stay in your chosen download folder. The app stores history, rewards, preferences and the folder choice separately from its installation in `%APPDATA%\Campfire`. Before starting the installer it saves a copy of `campfire.json` as `campfire.json.before-update`. Sound and motion settings live in the same profile's local storage. Keep the profile and backups private. Completed entries store the local path, while unfinished manually added entries can contain the original link, including any temporary access token needed for retry.
+- **The extension cannot connect.** Check that you used the Windows installer, loaded the folder from the installed app and enabled the extension in the current browser profile. Click **Check connection** again.
+- **A download stopped.** Pause holds the current connection. If it expires, retry starts from the beginning. After quitting, restart unfinished browser downloads from the original website.
+- **You're moving the ZIP copy.** Turn off startup before moving it. An in-app update installs the newer copy in the standard Windows location. Use the installed copy going forward.
+- **You found a bug.** [Open an issue](https://github.com/ayushagarwal-code/campfire/issues/new) with your Windows, browser and Campfire versions, what you did and what you expected. Remove private download URLs, tokens, account details and local paths first.
 
 ## Development
 
