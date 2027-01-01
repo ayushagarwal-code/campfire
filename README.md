@@ -4,14 +4,16 @@
 
 Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link into the app. A pixel-art fire grows as the download progresses. When the file lands, the raccoon toasts a marshmallow for your collection.
 
-[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 25-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.1.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
+[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 32-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.3.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
 
 ![Campfire showing the download list beneath a lakeside campsite at sunset](docs/campfire.png)
 
 ## What you can do
 
 - **Keep working in mini mode.** Pin the campsite above other windows and check progress, speed and time remaining at a glance.
-- **Manage several files.** Pause, resume or cancel a transfer. Jump straight to a finished file in Explorer. If a name is already taken, Campfire adds a number to preserve the original file.
+- **Queue a batch.** Set a shared speed limit and let Campfire retry temporary failures. [Transfer settings](#tune-your-downloads) also let you use up to eight connections for a large file.
+- **Take a break.** Choose **Save and quit** to keep your queue and resume supported downloads when you reopen Campfire.
+- **Find your files.** Jump to a finished file in Explorer. If a name is already taken, Campfire adds a number to preserve the original file.
 - **Make the campsite yours.** Switch on crackling fire sounds, reduce motion or keep the scene quiet. Each completed file adds one marshmallow. Clearing the list keeps your files and rewards.
 - **Pick up at sign-in.** The installer starts Campfire in mini mode when you sign in to Windows. Switch off **Settings → Start with Windows** whenever you like.
 
@@ -36,12 +38,12 @@ Open **Settings → Transfer settings → Edit**, or use the button beside the d
 | Control | Default | What it does |
 | --- | --- | --- |
 | Simultaneous downloads | 3 | Run 1–8 files at once. Extra files wait in order. Pausing a file frees a slot. |
-| Connections per file | 4 | Choose 1, 2, 4 or 8 connections. Campfire can fetch parts of a file in parallel from 4 MiB up when the server supports byte ranges and supplies a reliable file identifier. |
+| Connections per file | 4 | Choose 1, 2, 4 or 8 connections. For files of at least 4 MiB, Campfire can fetch parts in parallel when the server supports byte ranges and supplies a reliable file identifier. |
 | Total speed limit | Unlimited | Enter a shared limit in KB/s. For example, 500 covers all your active downloads together. Clear the field to remove the limit. |
 | Automatic retries | 3 | Retry temporary connection or server failures up to five times, or switch retries off. |
 | Remember browser downloads | Off | Allow Windows to encrypt and save unfinished browser links for the next session. |
 
-**Leaving a download overnight?** Choose **Save and quit** to keep your queue. When Campfire opens again, active files continue, queued files wait for their turn and paused files stay paused. Campfire checks the saved bytes and server response before reusing partial files. If the file changed or the server cannot resume, the transfer starts over. A link that has expired needs a fresh link from the website.
+**What happens after a restart?** Active files continue, queued files wait for their turn and paused files stay paused. Campfire checks the saved bytes and server response before reusing partial files. If the file changed or the server cannot resume, the transfer starts over. A link that has expired needs a fresh link from the website.
 
 ## Connect Chrome or Microsoft Edge
 
