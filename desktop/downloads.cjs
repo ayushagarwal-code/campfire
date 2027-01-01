@@ -9,6 +9,10 @@ const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
 
+const { normalizeLimits, createLimiter, shouldRetry, retryDelay } = require('./limits.cjs');
+const { downloadRanges } = require('./ranges.cjs');
+const { openPart, discard, checkPart } = require('./partials.cjs');
+
 class DownloadError extends Error {}
 
 function parseLink(value, base) {
@@ -135,22 +139,28 @@ function validatePrefix(bytes) {
     !start.startsWith('\ufffd') && (!start.startsWith('<') || start.length >= 32));
 }
 
-async function getResponse(url, job, redirects = 0) {
+async function request(url, job, signal, headers = {}) {
   const client = url.protocol === 'https:' ? https : http;
-  const response = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const request = (job.browserRequest || client.get)(url, {
       ...(job.offer && { agent: false, lookup: publicLookup }),
-      signal: job.controller.signal,
-      headers: { 'User-Agent': 'Campfire/1.0', 'Accept-Encoding': 'identity' }
+      signal,
+      headers: { 'User-Agent': 'Campfire/1.0', 'Accept-Encoding': 'identity', ...headers }
     }, resolve);
     request.on('error', reject);
   });
+}
 
+async function getResponse(url, job, redirects = 0) {
+  const response = await request(url, job, job.controller.signal);
   job.lastProgress = performance.now();
   const code = response.statusCode;
   if (code === 200) return { url, response };
   response.destroy();
-  if (job.offer) throw decline();
+  const failure = job.offer ? decline() : new DownloadError(`The server returned HTTP ${code}.`);
+  failure.statusCode = code;
+  failure.retryAfter = response.headers['retry-after'];
+  if (job.offer) throw failure;
   if ([301, 302, 303, 307, 308].includes(code) && response.headers.location) {
     if (redirects >= 8) throw new DownloadError('Too many redirects.');
     const target = parseLink(response.headers.location, url);
@@ -159,7 +169,7 @@ async function getResponse(url, job, redirects = 0) {
     }
     return getResponse(target, job, redirects + 1);
   }
-  throw new DownloadError(`The server returned HTTP ${code}.`);
+  throw failure;
 }
 
 // A hard link publishes the finished file atomically, without replacing anything.
@@ -190,64 +200,6 @@ async function publish(part, directory, name) {
   throw new DownloadError('Too many files with this name. Choose another folder.');
 }
 
-async function writeBody(job, file, response, notify, prepare) {
-  const { item, controller: { signal } } = job;
-  const size = Number(response.headers['content-length']);
-  item.total = Number.isSafeInteger(size) && size > 0 ? size : 0;
-  if (!prepare) notify();
-  let prefix = job.offer && Buffer.alloc(0);
-  for await (const chunk of response) {
-    while (job.paused) await job.paused;
-    signal.throwIfAborted();
-    if (prefix) {
-      prefix = Buffer.concat([prefix, chunk.subarray(0, 512 - prefix.length)]);
-      if (validatePrefix(prefix)) prefix = null;
-    }
-    await file.writeFile(chunk);
-    item.received += chunk.length;
-    if (prepare && !prefix) {
-      await prepare(response);
-      signal.throwIfAborted();
-      prepare = null;
-    }
-  }
-  if (!response.complete || (item.total && item.total !== item.received)) {
-    throw new DownloadError('The connection closed before the file was complete.');
-  }
-  if (prepare) await prepare(response);
-}
-
-async function transfer(job, notify, prepare) {
-  const { directory, item, controller: { signal } } = job;
-  const part = path.join(directory, `.campfire-${randomUUID()}.part`);
-  const file = await fs.open(part, 'wx', 0o600);
-  try {
-    let source;
-    try {
-      signal.throwIfAborted();
-      source = await getResponse(parseLink(item.url), job);
-      item.name = job.offer
-        ? validateFile(source.response, job.offer)
-        : fileName(source.url, source.response.headers['content-disposition']);
-      await writeBody(job, file, source.response, notify, prepare);
-    } finally {
-      source?.response.destroy();
-      await file.close();
-    }
-    while (job.paused) await job.paused;
-    signal.throwIfAborted();
-    job.finishing = true;
-    item.path = await publish(part, directory, item.name);
-    item.name = path.basename(item.path);
-    item.status = 'completed';
-    item.completedAt = Date.now();
-    item.total = item.received;
-  } finally {
-    try { await fs.unlink(part); }
-    catch (error) { console.warn('Could not remove the partial download.', error.code); }
-  }
-}
-
 function describeError(error) {
   if (error instanceof DownloadError) return error.message;
   switch (error.code) {
@@ -255,32 +207,87 @@ function describeError(error) {
     case 'EACCES': case 'EPERM': case 'EROFS': case 'ENOENT': case 'ENOTDIR':
       return 'Cannot save here. Choose a writable download folder.';
     case 'ENOTFOUND': case 'EAI_AGAIN': return 'Cannot find this server. Check the link.';
+    case 'ETIMEDOUT': return 'The connection timed out.';
     case 'ECONNRESET': case 'ERR_STREAM_PREMATURE_CLOSE':
       return 'The connection closed before the file was complete.';
     default: return 'Download failed. Check your connection and try again.';
   }
 }
 
-function restore(entry) {
-  if (typeof entry?.id !== 'string' || !entry.id || typeof entry.name !== 'string') return;
-  const item = { ...entry, name: safeName(entry.name), speed: 0 };
-  if (item.status === 'completed' && !item.url) return { ...item, url: '' };
-  if (item.browser) return; // Automatic links are only retryable in the session that received them.
-  try { item.url = parseLink(item.url).href; } catch { return; }
-  if (!['completed', 'error', 'canceled'].includes(item.status)) {
-    item.status = 'error';
-    item.error = 'Interrupted when Campfire closed. Retry to start again.';
+// Browser downloads must pass the original checks before the extension cancels
+// its copy. Keep the first response and feed its prefix to the normal engine.
+async function inspectBrowser(source, file) {
+  source.iterator = source.response[Symbol.asyncIterator]();
+  let prefix = Buffer.alloc(0);
+  while (true) {
+    const { value, done } = await source.iterator.next();
+    if (done) {
+      if (!source.response.complete) throw decline();
+      break;
+    }
+    prefix = Buffer.concat([prefix, value]);
+    if (validatePrefix(prefix)) break;
+  }
+  source.prefix = prefix;
+  if (file && prefix.length) await file.write(prefix, 0, prefix.length, 0);
+}
+
+function restore(record) {
+  if (typeof record?.id !== 'string' || !record.id || typeof record.name !== 'string') return;
+  const item = { ...record, name: safeName(record.name), speed: 0, connections: 0 };
+  if (item.status === 'completed') return { ...item, url: '', partial: undefined };
+  if (item.browser && !item.restoredBrowser) return;
+  try {
+    item.url = parseLink(item.url).href;
+    if (item.browser) browserOffer({ ...item.hint, url: item.url });
+  } catch { return; }
+  if (!Number.isSafeInteger(item.retryCount) || item.retryCount < 0) item.retryCount = 0;
+  if (typeof item.directory !== 'string' || !path.isAbsolute(item.directory)) {
+    delete item.directory;
+    delete item.partial;
+  }
+  if (!['error', 'canceled'].includes(item.status)) {
+    if (item.resumeOnOpen && item.directory) {
+      if (item.status !== 'paused') item.status = 'queued';
+    } else {
+      item.status = 'error';
+      item.error = 'Interrupted when Campfire closed. Retry to start again.';
+    }
     item.path = '';
   }
   return item;
 }
 
-function createManager({ getDirectory, onChange = () => {}, initialItems = [], browserRequest }) {
+function createManager({
+  getDirectory, onChange = () => {}, initialItems = [], browserRequest,
+  limits: initialLimits, checkDirectory = async () => {}
+}) {
   const items = new Map();
-  const jobs = new Map();
+  const pending = new Map();
+  const queue = new Set();
+  const active = new Set();
   const reservations = new Set();
-  const browserOffers = new WeakMap();
+  const settling = new Set();
+  let limits = normalizeLimits(initialLimits);
+  const limiter = createLimiter(limits.speed);
   let closing = false;
+  let restored = false;
+
+  function track(promise) {
+    settling.add(promise);
+    promise.then(() => settling.delete(promise), () => settling.delete(promise));
+    return promise;
+  }
+
+  function makeJob(item) {
+    return {
+      item, controller: new AbortController(),
+      offer: item.browser ? browserOffer({ ...item.hint, url: item.url }) : null,
+      browserRequest: item.browser ? browserRequest : undefined,
+      waiting: 0, lastProgress: performance.now()
+    };
+  }
+
   if (Array.isArray(initialItems)) {
     for (const record of initialItems.slice().reverse()) {
       const item = restore(record);
@@ -288,13 +295,19 @@ function createManager({ getDirectory, onChange = () => {}, initialItems = [], b
     }
   }
 
-  const list = () => Array.from(items.values(), item => ({ ...item })).reverse();
-  function notify() {
-    try { onChange(list()); }
-    catch (error) { console.warn('Could not update download status.', error); }
+  function list() {
+    let position = 1;
+    const order = new Map();
+    for (const { item } of queue) order.set(item, position++);
+    return Array.from(items.values(), item => ({ ...item, queuePosition: closing ? item.queuePosition : order.get(item) })).reverse();
   }
 
-  function createJob(link, id = randomUUID(), offer) {
+  function notify(dirty = false) {
+    try { onChange(list(), dirty); }
+    catch { console.warn('Could not update download status.'); }
+  }
+
+  function createItem(link, id = randomUUID(), hint) {
     if (closing) throw new DownloadError('Campfire is closing.');
     const url = parseLink(link);
     const directory = getDirectory();
@@ -302,108 +315,263 @@ function createManager({ getDirectory, onChange = () => {}, initialItems = [], b
       throw new DownloadError('Choose a download folder first.');
     }
     const item = {
-      id, name: fileName(url), url: url.href, path: '', createdAt: Date.now(),
-      received: 0, total: 0, speed: 0, status: 'downloading', error: ''
+      id, name: fileName(url), url: url.href, path: '', directory, createdAt: Date.now(),
+      received: 0, total: 0, speed: 0, status: 'queued', error: '', retryCount: 0,
+      connections: 0, resumable: false
     };
-    if (offer) {
+    if (hint) {
+      item.hint = { filename: hint.name, total: hint.total, mime: hint.mime };
       item.browser = true;
-      browserOffers.set(item, offer);
     }
-    return { item, directory, offer, browserRequest: offer && browserRequest, controller: new AbortController() };
+    return item;
   }
 
-  function activate(job, running) {
-    const { item } = job;
-    const id = item.id;
-    // Each retry gets its own object so cleanup of the old attempt cannot affect it.
-    items.delete(id);
-    items.set(id, item);
+  function wake(job) {
+    const gate = job.gate;
+    job.gate = null;
+    gate?.resolve();
     job.lastProgress = performance.now();
-    jobs.set(item, job);
-    let lastTime = performance.now();
-    let lastBytes = 0;
-    const timer = setInterval(() => {
+  }
+
+  async function wait(job, bytes, signal) {
+    signal.throwIfAborted();
+    while (job.gate) await job.gate.promise;
+    signal.throwIfAborted();
+    if (bytes) {
+      job.waiting++;
+      try { await limiter.wait(bytes, signal); }
+      finally { job.waiting--; job.lastProgress = performance.now(); }
+    }
+    while (job.gate) await job.gate.promise;
+    signal.throwIfAborted();
+  }
+
+  async function connect(job) {
+    const { item } = job;
+    await checkDirectory(item.directory);
+    job.controller.signal.throwIfAborted();
+    const { file } = await openPart(item);
+    job.file = file;
+    job.controller.signal.throwIfAborted();
+    const source = await getResponse(parseLink(item.url), job);
+    job.source = source;
+    source.response.on('error', () => {}); // A paused or provisional body can disconnect before the next read.
+    item.name = job.offer ? validateFile(source.response, job.offer)
+      : fileName(source.url, source.response.headers['content-disposition']);
+    if (job.offer) await inspectBrowser(source, item.partial.saved ? null : file);
+  }
+
+  async function releaseFiles(job) {
+    job.source?.response.destroy();
+    if (job.file) {
+      const file = job.file;
+      job.file = null;
+      await file.close();
+    }
+  }
+
+  async function transfer(job) {
+    const { item, controller: { signal } } = job;
+    const connections = limits.connections;
+    try {
+      if (!job.source) await connect(job);
+      const { file, source } = job;
+      signal.throwIfAborted();
+      await wait(job, 0, signal);
+      const saved = item.partial.saved;
+      let lastCheckpoint = -Infinity;
+      let lastConnections;
+      await downloadRanges({
+        file, source, saved, connections, signal,
+        heartbeat() { job.lastProgress = performance.now(); },
+        request: (start, end, validator, rangeSignal) => request(source.url, job, rangeSignal, {
+          Range: 'bytes=' + start + '-' + end, 'If-Range': validator
+        }),
+        wait: (bytes, rangeSignal = signal) => wait(job, bytes, rangeSignal),
+        progress(received, total, count, resumable) {
+          item.received = received;
+          item.total = total;
+          item.connections = count;
+          item.resumable = resumable;
+          job.lastProgress = performance.now();
+          if (lastConnections !== count) {
+            lastConnections = count;
+            notify();
+          }
+        },
+        checkpoint(saved) {
+          item.partial = { ...item.partial, saved };
+          const now = performance.now();
+          if (now - lastCheckpoint >= 2000) {
+            lastCheckpoint = now;
+            notify(true);
+          }
+        }
+      });
+      await wait(job, 0, signal);
+      signal.throwIfAborted();
+      job.finishing = true;
+      await file.sync();
+    } finally {
+      await releaseFiles(job);
+    }
+    const part = await checkPart(item);
+    item.path = await publish(part, item.directory, item.name);
+    item.name = path.basename(item.path);
+    item.status = 'completed';
+    item.completedAt = Date.now();
+    item.total = item.received;
+    item.error = '';
+    item.url = '';
+    item.partial = undefined;
+    item.hint = undefined;
+    item.resumable = false;
+    try { await fs.unlink(part); }
+    catch { console.warn('Could not remove a completed temporary file.'); }
+  }
+
+  function measure(job) {
+    const { item } = job;
+    job.lastProgress = performance.now();
+    let time = job.lastProgress;
+    let bytes = item.received;
+    return setInterval(() => {
       const now = performance.now();
-      const speed = Math.round((item.received - lastBytes) * 1000 / (now - lastTime));
-      if (job.paused || speed > 0) job.lastProgress = now;
-      // Include DNS and connection stalls, but never time out a user pause.
-      if (!job.finishing && now - job.lastProgress > 30_000) {
-        job.controller.abort(new DownloadError('The connection timed out.'));
+      const speed = Math.max(0, Math.round((item.received - bytes) * 1000 / (now - time)));
+      if (!job.gate && !job.waiting && !job.finishing && now - job.lastProgress > 30_000) {
+        const timeout = new DownloadError('The connection timed out.');
+        timeout.code = 'ETIMEDOUT';
+        job.controller.abort(timeout);
       }
-      lastBytes = item.received;
-      lastTime = now;
+      bytes = item.received;
+      time = now;
       if (item.status === 'downloading' && (speed || item.speed)) {
         item.speed = speed;
         notify();
       }
     }, 250);
-    job.done = running.catch(error => {
-      if (item.status === 'canceled') return;
-      item.status = 'error';
-      item.error = describeError(job.controller.signal.reason || error);
-    }).finally(() => {
-      clearInterval(timer);
-      item.speed = 0;
-      jobs.delete(item);
-      if (item.browser && item.status === 'completed') {
-        item.url = '';
-        browserOffers.delete(item);
+  }
+
+  async function run(job) {
+    const { item } = job;
+    const meter = measure(job);
+    let failure;
+    try { await transfer(job); }
+    catch (error) { failure = job.controller.signal.reason || error; }
+    finally { clearInterval(meter); }
+    item.speed = 0;
+    item.connections = 0;
+    const canceled = item.status === 'canceled';
+    if (failure && (canceled || !item.partial?.saved)) {
+      await discard(item);
+      item.received = 0;
+    }
+    active.delete(job);
+    queue.delete(job);
+    if (pending.get(item) === job) pending.delete(item);
+    if (failure && !closing && item.status !== 'canceled' && items.get(item.id) === item) {
+      const next = makeJob(item);
+      if (item.status === 'paused') {
+        pending.set(item, next);
+      } else if (item.retryCount < limits.retries && shouldRetry(failure)) {
+        const delay = retryDelay(failure, ++item.retryCount);
+        item.status = 'retrying';
+        item.retryAt = Date.now() + delay;
+        pending.set(item, next);
+        next.timer = setTimeout(() => {
+          if (closing || item.status !== 'retrying') return;
+          enqueue(next);
+        }, delay);
+      } else {
+        item.status = 'error';
+        item.error = describeError(failure);
       }
-      notify();
-    });
+    }
+    pump();
+    notify(true);
+  }
+
+  function pump() {
+    if (closing) return;
+    for (const job of queue) {
+      if (active.size >= limits.concurrent) break;
+      queue.delete(job);
+      active.add(job);
+      job.item.status = 'downloading';
+      wake(job);
+      if (!job.running) job.running = track(run(job));
+    }
+  }
+
+  function enqueue(job) {
+    const { item } = job;
+    if (closing) throw new DownloadError('Campfire is closing.');
+    item.status = 'queued';
+    item.retryAt = undefined;
+    items.set(item.id, item);
+    pending.set(item, job);
+    queue.add(job);
+    pump();
     notify();
-    return id;
+    return item.id;
   }
 
-  function start(link, id, offer) {
-    const job = createJob(link, id, offer);
-    return activate(job, transfer(job, notify));
+  function startPending() {
+    if (restored || closing) return;
+    restored = true;
+    const waiting = [];
+    for (const item of items.values()) {
+      // Browser capture can enqueue work before the window has finished loading.
+      if (pending.has(item)) continue;
+      if (item.status === 'paused') pending.set(item, makeJob(item));
+      if (item.status === 'queued') waiting.push(item);
+    }
+    // Previously active jobs get their slots before the existing FIFO queue.
+    waiting.sort((a,b) => (a.queuePosition || 0) - (b.queuePosition || 0));
+    for (const item of waiting) enqueue(makeJob(item));
   }
 
-  // The original browser transfer can still be resumed until the bridge commits.
-  // Hold the same request after its first successful write. No second GET, history
-  // event, reward or published file can occur while the reservation is pending.
   async function prepareBrowser(input, { signal } = {}) {
+    if (closing) throw decline();
     signal?.throwIfAborted();
     const offer = browserOffer(input);
-    const job = createJob(offer.url.href, undefined, offer);
+    const job = makeJob(createItem(offer.url.href, undefined, offer));
     const ready = Promise.withResolvers();
-    const proceed = Promise.withResolvers();
-    const running = transfer(job, notify, response => {
-      ready.resolve(response);
-      return proceed.promise;
-    });
+    let cleanup;
     function detach() {
       reservations.delete(abort);
       signal?.removeEventListener('abort', abort);
     }
-    let cleanup = Promise.resolve();
     function abort() {
-      if (reservations.has(abort)) {
-        detach();
-        job.controller.abort();
-        proceed.resolve();
-        cleanup = running.catch(() => {});
-      }
+      if (!reservations.has(abort)) return cleanup || Promise.resolve();
+      detach();
+      job.controller.abort();
+      cleanup = track(ready.promise.then(async () => {
+        await releaseFiles(job).catch(() => {});
+        await discard(job.item);
+      }));
       return cleanup;
     }
     reservations.add(abort);
     signal?.addEventListener('abort', abort, { once: true });
     try {
-      const response = await Promise.race([ready.promise, running]);
+      try { await connect(job); }
+      finally { ready.resolve(); }
       signal?.throwIfAborted();
-      function commit() {
-        if (!reservations.has(abort) || closing || response.errored ||
-            (response.destroyed && !response.complete)) {
-          abort();
-          throw decline();
-        }
-        detach();
-        const id = activate(job, running);
-        proceed.resolve();
-        return id;
-      }
-      return { commit, abort };
+      job.controller.signal.throwIfAborted();
+      return {
+        commit() {
+          const { response } = job.source;
+          if (!reservations.has(abort) || closing || response.errored ||
+              (response.destroyed && !response.complete)) {
+            abort();
+            throw decline();
+          }
+          detach();
+          return enqueue(job);
+        },
+        abort
+      };
     } catch (error) {
       await abort();
       throw error;
@@ -411,49 +579,101 @@ function createManager({ getDirectory, onChange = () => {}, initialItems = [], b
   }
 
   function pause(id) {
-    const job = jobs.get(items.get(id));
-    if (!job || job.finishing || job.item.status !== 'downloading') return;
-    job.paused = new Promise(resolve => { job.wake = resolve; });
-    job.item.status = 'paused';
-    job.item.speed = 0;
+    const item = items.get(id);
+    const job = pending.get(item);
+    if (!job || job.finishing || item.status === 'paused') return;
+    clearTimeout(job.timer);
+    active.delete(job);
+    queue.delete(job);
+    if (job.running && !job.gate) job.gate = Promise.withResolvers();
+    item.status = 'paused';
+    item.retryAt = undefined;
+    item.speed = 0;
+    pump();
     notify();
   }
 
-  function release(id, cancel) {
-    const job = jobs.get(items.get(id));
-    if (!job || job.finishing || job.controller.signal.aborted) return;
-    if (!cancel && !job.paused) return;
-    job.item.status = cancel ? 'canceled' : 'downloading';
-    job.item.speed = 0;
-    job.paused = null;
-    job.wake?.();
-    if (cancel) job.controller.abort();
-    notify();
+  function stop(job, preserve) {
+    const { item } = job;
+    if (job.finishing) return;
+    clearTimeout(job.timer);
+    active.delete(job);
+    queue.delete(job);
+    pending.delete(item);
+    if (!preserve) item.status = 'canceled';
+    else if (item.status !== 'paused') item.status = 'queued';
+    item.speed = 0;
+    item.retryAt = undefined;
+    job.controller.abort();
+    wake(job);
+    if (!job.running) track((async () => {
+      await releaseFiles(job).catch(() => {});
+      if (!preserve || !item.partial?.saved) await discard(item);
+    })());
+  }
+
+  function retry(id) {
+    const previous = items.get(id);
+    if (!previous || !['error','canceled'].includes(previous.status)) return;
+    const item = createItem(previous.url, id, previous.browser && browserOffer({ ...previous.hint, url: previous.url }));
+    if (previous.status === 'error' && previous.partial?.saved) {
+      if (item.directory === previous.directory) {
+        Object.assign(item, { partial: previous.partial, received: previous.received, total: previous.total, resumable: true });
+      } else {
+        track(discard(previous));
+      }
+    }
+    items.delete(id);
+    return enqueue(makeJob(item));
   }
 
   return {
-    list, pause, prepareBrowser,
-    add: link => start(link),
-    resume: id => release(id, false),
-    cancel: id => release(id, true),
-    retry(id) {
+    list, pause, prepareBrowser, startPending, retry,
+    add: link => enqueue(makeJob(createItem(link))),
+    setLimits(value) {
+      limits = normalizeLimits(value, true);
+      limiter.setSpeed(limits.speed);
+      pump();
+      notify(true);
+    },
+    resume(id) {
       const item = items.get(id);
-      if (item && ['error', 'canceled'].includes(item.status)) return start(item.url, id, browserOffers.get(item));
+      const job = pending.get(item);
+      if (job && item.status === 'paused') enqueue(job);
+    },
+    cancel(id) {
+      const job = pending.get(items.get(id));
+      if (!job || job.finishing) return;
+      stop(job, false);
+      pump();
+      notify(true);
     },
     remove(id) {
-      if (['error', 'canceled', 'completed'].includes(items.get(id)?.status)) {
-        items.delete(id);
-        notify();
-      }
+      const item = items.get(id);
+      if (!['error','canceled','completed'].includes(item?.status)) return;
+      if (item.status === 'error') track(discard(item));
+      items.delete(id);
+      notify();
     },
     clearCompleted() {
       for (const item of items.values()) if (item.status === 'completed') items.delete(item.id);
       notify();
     },
-    async shutdown() {
+    async shutdown({ preserve = false, rememberBrowser = false } = {}) {
+      // Keep the FIFO order even when paused jobs have rejoined behind newer ones.
+      if (!closing) {
+        for (const item of items.values()) item.queuePosition = undefined;
+        let position = 1;
+        for (const { item } of queue) item.queuePosition = position++;
+      }
       closing = true;
-      for (const item of items.values()) release(item.id, true);
-      await Promise.all([...Array.from(reservations, abort => abort()), ...Array.from(jobs.values(), job => job.done)]);
+      for (const abort of [...reservations]) abort();
+      for (const job of pending.values()) stop(job, preserve && (!job.item.browser || rememberBrowser));
+      await Promise.all([...settling]);
+      for (const item of items.values()) {
+        if (item.browser && !rememberBrowser && item.partial) await discard(item);
+      }
+      if (items.size) notify(true);
     }
   };
 }

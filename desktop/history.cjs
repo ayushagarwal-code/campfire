@@ -2,8 +2,9 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { normalizeLimits } = require('./limits.cjs');
 
-async function loadHistory(file, defaultFolder) {
+async function loadHistory(file, defaultFolder, protection) {
   let data;
   try {
     data = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -15,11 +16,24 @@ async function loadHistory(file, defaultFolder) {
       throw error;
     }
   }
+  const browserResume = data?.browserResume === true && !!protection;
+  const items = [];
+  for (const entry of Array.isArray(data?.items) ? data.items : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (entry.browser && entry.status !== 'completed') {
+      if (!browserResume || typeof entry.encrypted !== 'string') continue;
+      try {
+        const { url, hint } = JSON.parse(protection.decryptString(Buffer.from(entry.encrypted, 'base64')));
+        items.push({ ...entry, url, hint, restoredBrowser: true });
+      } catch { /* Other Windows accounts cannot resume this browser transfer. */ }
+    } else items.push(entry);
+  }
   return {
+    limits: normalizeLimits(data?.limits), browserResume,
     automatic: data?.automatic !== false,
     folder: typeof data?.folder === 'string' && path.isAbsolute(data.folder) ? data.folder : defaultFolder,
     marshmallows: Number.isSafeInteger(data?.marshmallows) && data.marshmallows >= 0 ? data.marshmallows : 0,
-    items: Array.isArray(data?.items) ? data.items : []
+    items
   };
 }
 
@@ -39,21 +53,35 @@ function updateHistory(history, items) {
 }
 
 // Never pass source links or local file paths to the page.
-function publicItem({ id, browser, name, received, speed, total, createdAt, completedAt, status, error }) {
-  return { id, ...(browser ? { browser: true } : {}), name, received, speed, total, createdAt, completedAt, status, error };
+function publicItem({ id, browser, name, received, speed, total, createdAt, completedAt, status, error,
+  connections, resumable, retryCount, retryAt, queuePosition }) {
+  return { id, ...(browser ? { browser: true } : {}), name, received, speed, total, createdAt, completedAt,
+    status, error, connections, resumable, retryCount, retryAt, queuePosition };
 }
 
-async function saveHistory(file, { folder, marshmallows, items, automatic = true }) {
-  // Browser-provided URLs may contain temporary tokens. Keep them in memory only.
-  const records = items.filter(item => !item.browser || item.status === 'completed').map(item => {
+async function saveHistory(file, { folder, marshmallows, items, automatic = true, limits, browserResume = false }, protection) {
+  const remember = browserResume && !!protection;
+  const records = [];
+  for (const item of items) {
     const record = publicItem(item);
-    // Only unfinished downloads need the original link for retry.
-    if (item.status === 'completed') record.path = item.path;
-    else record.url = item.url;
-    return record;
-  });
+    if (item.status === 'completed') {
+      record.path = item.path;
+    } else {
+      if (item.browser) {
+        // Never downgrade to plaintext when Windows protection isn't available.
+        if (!remember || item.status === 'canceled') continue;
+        const secret = JSON.stringify({ url: item.url, hint: item.hint });
+        record.encrypted = protection.encryptString(secret).toString('base64');
+      } else record.url = item.url;
+      record.directory = item.directory;
+      if (item.status !== 'canceled') record.partial = item.partial;
+      record.resumeOnOpen = ['paused','downloading','retrying','queued'].includes(item.status);
+    }
+    records.push(record);
+  }
   const tmp = file + '.tmp';
-  await fs.writeFile(tmp, JSON.stringify({ folder, marshmallows, automatic, items: records }), { mode: 0o600 });
+  const state = { folder, marshmallows, automatic, limits: normalizeLimits(limits), browserResume: remember, items: records };
+  await fs.writeFile(tmp, JSON.stringify(state), { mode: 0o600, flush: true });
   await fs.rename(tmp, file);
 }
 

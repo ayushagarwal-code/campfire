@@ -1,12 +1,13 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, screen, shell, clipboard } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, screen, shell, clipboard, safeStorage } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { listenBrowser } = require('./browser.cjs');
+const { normalizeLimits } = require('./limits.cjs');
 const { createManager } = require('./downloads.cjs');
 const { createUpdater, cleanupStale } = require('./updates.cjs');
 const { loginPreference, appId, argument } = require('./startup.cjs');
@@ -62,7 +63,8 @@ async function ensureFolder(folder) {
 
 async function start() {
   const file = path.join(app.getPath('userData'), 'campfire.json');
-  const history = await loadHistory(file, defaultFolder());
+  const protection = process.platform === 'win32' && safeStorage.isEncryptionAvailable() ? safeStorage : null;
+  const history = await loadHistory(file, defaultFolder(), protection);
   const login = loginPreference(app);
   let startup = login.read();
   const win = createWindow();
@@ -74,18 +76,18 @@ async function start() {
   const extension = path.join(process.resourcesPath, 'extension');
   let browser = null;
   const updater = createUpdater({ currentVersion: app.getVersion(), directory, onChange: notify });
-  const hasActive = () => history.items.some(item => ['downloading', 'paused'].includes(item.status));
+  const hasActive = () => history.items.some(item => ['downloading', 'paused', 'queued', 'retrying'].includes(item.status));
 
   // Serialize writes so an older snapshot cannot overwrite a newer one.
   function persist() {
-    lastWrite = lastWrite.catch(() => {}).then(() => saveHistory(file, history));
+    lastWrite = lastWrite.catch(() => {}).then(() => saveHistory(file, history, protection));
     lastWrite.catch(error => console.warn('Could not save Campfire history.', error.code));
     return lastWrite;
   }
 
   function snapshot() {
     return {
-      items: history.items.map(publicItem),
+      items: history.items.map(publicItem), limits: history.limits, browserResume: history.browserResume,
       folder: history.folder, marshmallows: history.marshmallows,
       mini: Boolean(restore), maximized: !restore && win.isMaximized(), startup,
       version: app.getVersion(), update: updater.state(), windowsBuild, automatic: history.automatic,
@@ -99,9 +101,9 @@ async function start() {
 
   const manager = createManager({
     getDirectory: () => history.folder,
-    initialItems: history.items,
-    onChange(items) {
-      if (updateHistory(history, items)) persist();
+    initialItems: history.items, limits: history.limits, checkDirectory: ensureFolder,
+    onChange(items, dirty) {
+      if (updateHistory(history, items) || dirty) persist();
       notify();
     }
   });
@@ -169,9 +171,11 @@ async function start() {
     const active = hasActive();
     if (active) {
       const { response } = await dialog.showMessageBox(win, {
-        type: 'warning', title: 'Quit Campfire?', message: 'Cancel unfinished downloads and quit?',
-        detail: 'Browser downloads must be started again from the website. You can retry pasted links from your list.',
-        buttons: ['Stay in Campfire', 'Cancel downloads and quit'], defaultId: 0, cancelId: 0, noLink: true
+        type: 'warning', title: 'Quit Campfire?', message: 'Save unfinished downloads and quit?',
+        detail: 'Campfire will resume supported files when it reopens. Other files restart from the beginning. Paused downloads stay paused.' +
+          (!history.browserResume && history.items.some(i => i.browser && ['downloading','retrying','paused','queued'].includes(i.status))
+            ? ' Browser links are not saved. Restart them from the website.' : ''),
+        buttons: ['Stay in Campfire', 'Save and quit'], defaultId: 0, cancelId: 0, noLink: true
       });
       if (response !== 1) {
         closing = false;
@@ -179,7 +183,7 @@ async function start() {
       }
     }
     try {
-      await manager.shutdown();
+      await manager.shutdown({ preserve: true, rememberBrowser: history.browserResume });
       await persist();
     } catch {
       dialog.showErrorBox('Campfire', 'Could not finish saving your download history.');
@@ -210,6 +214,17 @@ async function start() {
         await updater.download();
         break;
       case 'installUpdate': return install();
+      case 'limits': {
+        const settings = normalizeLimits(value, true);
+        const remember = value.browserResume ?? history.browserResume;
+        if (typeof remember !== 'boolean' || (remember && (!windowsBuild || !protection))) {
+          throw new Error('Windows protection for browser links is unavailable.');
+        }
+        history.limits = settings;
+        history.browserResume = remember;
+        manager.setLimits(settings);
+        break;
+      }
       case 'automatic':
         if (typeof value !== 'boolean' || !windowsBuild) throw new Error('Invalid update preference.');
         history.automatic = value;
@@ -297,6 +312,7 @@ async function start() {
     }
   }
   await win.loadURL(pageURL);
+  manager.startPending();
   if (windowsBuild) {
     cleanupStale(directory).catch(() => console.warn('Could not clean the update cache.'));
     const check = () => {

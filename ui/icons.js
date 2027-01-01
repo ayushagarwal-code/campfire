@@ -1,5 +1,9 @@
 // Interface pictograms share a 24-unit stroke grid. Pixel icons mark collectible and file types.
 const strokes = {
+  tune: 'M3 6h3m6 0h9M3 18h9m6 0h3M6 6a3 3 0 1 0 6 0 3 3 0 0 0-6 0m6 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+  chevron: 'M5 9l7 7 7-7',
+  queue: 'M4 6h15M4 12h10M4 18h6M19 12v7m-3-3 3 3 3-3',
+  connections: 'M4 17v3m5-8v8m6-13v13m5-18v18',
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6 6 18',
   folder: 'M3 18V6a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-2 1.5L3 18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-1.5l2-6A2 2 0 0 0 20 10',

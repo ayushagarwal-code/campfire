@@ -36,10 +36,17 @@
     </header>
     <main>
       <div class="titlebar">
-        <h1>Downloads</h1>
+        <div class="downloadHeading">
+          <h1>Downloads</h1>
+          <div id="activity" hidden>
+            <span id="overallRate" title="Total download speed"><span data-icon="down"></span><span></span></span>
+            <span id="queueCount"></span>
+          </div>
+        </div>
         <div class="actions">
+          <button id="transferQuick" class="secondary" aria-label="Transfer settings" aria-haspopup="dialog" aria-controls="transfers"><span data-icon="tune"></span><span id="rateLabel">Transfers</span></button>
           <button class="secondary desktop-only" aria-label="Open downloads folder" data-action="openFolder" data-icon="folder"></button>
-          <button id="new" class="primary"><span data-icon="plus"></span>New download</button>
+          <button id="new" class="primary" aria-label="New download"><span data-icon="plus"></span>New download</button>
         </div>
       </div>
       <nav aria-label="Filter downloads">
@@ -83,6 +90,10 @@
     <div class="desktop-only directory"><label>Download folder</label>
       <div class="path"><span data-icon="folder"></span><span class="folder"></span><button data-action="chooseFolder">Change</button></div>
     </div>
+    <div id="transferRow">
+      <span>Transfer settings<small id="limitsSummary"></small></span>
+      <button id="editLimits" aria-label="Edit transfer settings" aria-haspopup="dialog" aria-controls="transfers">Edit</button>
+    </div>
     <div id="browserRow" hidden>
       <span>Browser downloads<small>Chrome and Microsoft Edge</small></span>
       <button id="setupBrowser">Set up</button>
@@ -99,6 +110,55 @@
     </section>
     <p class="hint web-only">Each completed download earns a toasted marshmallow. Clearing your history keeps your files and rewards.</p>
     <footer><button class="dismiss primary">Done</button></footer>
+  </dialog>
+  <dialog id="transfers" aria-labelledby="transferTitle">
+    <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
+    <h2 id="transferTitle">Transfer settings</h2>
+    <form novalidate>
+      <div class="limitRow">
+        <label for="concurrent">Simultaneous downloads<small>Active files keep downloading. Extra files wait in the queue.</small></label>
+        <div class="choice">
+          <select id="concurrent" name="concurrent">
+            <option value="1">1 file</option><option value="2">2 files</option><option value="3">3 files</option><option value="4">4 files</option>
+            <option value="5">5 files</option><option value="6">6 files</option><option value="7">7 files</option><option value="8">8 files</option>
+          </select><span data-icon="chevron"></span>
+        </div>
+      </div>
+      <div class="limitRow">
+        <div class="limitCaption"><span id="connectionsTitle">Connections per file</span><small id="connectionHint">New large files can use up to this many on supported servers.</small></div>
+        <div class="segments" role="radiogroup" aria-labelledby="connectionsTitle" aria-describedby="connectionHint">
+          <label><input type="radio" name="connections" value="1"><span>1</span></label>
+          <label><input type="radio" name="connections" value="2"><span>2</span></label>
+          <label><input type="radio" name="connections" value="4"><span>4</span></label>
+          <label><input type="radio" name="connections" value="8"><span>8</span></label>
+        </div>
+      </div>
+      <div class="limitRow">
+        <label for="speedLimit">Total speed limit<small>Leave blank for unlimited speed.</small></label>
+        <div class="speedField"><input type="number" id="speedLimit" name="speed" inputmode="numeric" min="0" max="1000000" step="1" placeholder="Unlimited" aria-label="Total speed limit in kilobytes per second" aria-describedby="limitsError"><span>KB/s</span></div>
+      </div>
+      <div class="limitRow">
+        <label for="retries">Automatic retries<small>For temporary connection failures.</small></label>
+        <div class="choice">
+          <select id="retries" name="retries">
+            <option value="0">Off</option><option value="1">1 retry</option><option value="2">2 retries</option>
+            <option value="3">3 retries</option><option value="4">4 retries</option><option value="5">5 retries</option>
+          </select><span data-icon="chevron"></span>
+        </div>
+      </div>
+      <div class="limitRow" id="browserResumeRow" hidden>
+        <label for="browserResume">Remember browser downloads<small>Encrypt unfinished browser links on this PC to resume after restart.</small></label>
+        <input type="checkbox" id="browserResume" name="browserResume">
+      </div>
+      <p class="hint desktop-only" id="resumeGuide"></p>
+      <p class="hint web-only">Try these controls with sample files. Your settings reset when you reload the preview.</p>
+      <p class="error" id="limitsError" role="alert"></p>
+      <footer>
+        <button id="resetLimits" type="button">Reset defaults</button>
+        <button class="dismiss secondary" type="button">Cancel</button>
+        <button type="submit" class="primary">Save changes</button>
+      </footer>
+    </form>
   </dialog>
   <dialog id="browserSetup" aria-labelledby="browserTitle">
     <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>

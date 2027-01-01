@@ -1,5 +1,5 @@
 import { icon, mallow } from './icons.js'
-import { renderList, isActive } from './list.js'
+import { renderList, isActive, bytes } from './list.js'
 import { updateScene } from './scene.js'
 
 const $ = selector => document.querySelector(selector)
@@ -33,7 +33,7 @@ $('#clear').title = 'Clear completed'
 
 function toast(text) {
   const node = $('#message')
-  const host = $('dialog[open]') || $('#app')
+  const host = Array.from(all('dialog[open]')).at(-1) || $('#app')
   if (node.parentNode !== host) host.append(node)
   node.hidden = false
   node.textContent = text
@@ -72,6 +72,77 @@ function updateControl(next) {
   $('#settings').classList.toggle('badge', ['available','ready'].includes(status))
 }
 
+const defaultLimits = { concurrent: 3, connections: 4, speed: 0, retries: 3 }
+const transferForm = $('#transfers form')
+
+function updateActivity(active) {
+  const { speed, concurrent } = state.limits || defaultLimits
+  const limit = speed ? (speed % 1000 ? speed.toLocaleString('en-US') + ' KB/s' : speed / 1000 + ' MB/s') + ' limit' : ''
+  $('#transferQuick').classList.toggle('limited', !!speed)
+  $('#transferQuick').title = limit ? 'Transfer settings · ' + limit : 'Transfer settings'
+  $('#rateLabel').textContent = limit || 'Transfers'
+  $('#limitsSummary').textContent = concurrent + (concurrent === 1 ? ' file' : ' files') + ' at once · ' + (limit || 'No speed limit')
+  const queued = active.filter(item => item.status === 'queued').length
+  const total = active.reduce((sum, item) => sum + (item.status === 'downloading' ? item.speed || 0 : 0), 0)
+  $('#activity').hidden = !(queued || total)
+  $('#overallRate').hidden = !total
+  $('#overallRate span:last-child').textContent = bytes(total) + '/s'
+  $('#queueCount').hidden = !queued
+  $('#queueCount').textContent = queued + ' queued'
+}
+
+function updateResumeGuide() {
+  const forget = state.windowsBuild && !$('#browserResume').checked
+  $('#resumeGuide').textContent = 'On restart, saved downloads resume or start over, depending on the server. Paused files stay paused.' +
+    (forget ? ' Campfire clears browser links on exit.' : '')
+}
+
+function setLimits(fields, remember) {
+  transferForm.elements.concurrent.value = fields.concurrent
+  transferForm.elements.connections.value = fields.connections
+  transferForm.elements.speed.value = fields.speed || ''
+  transferForm.elements.retries.value = fields.retries
+  $('#browserResumeRow').hidden = !state.windowsBuild
+  $('#browserResume').checked = !!remember
+  $('#limitsError').textContent = ''
+  $('#speedLimit').removeAttribute('aria-invalid')
+  updateResumeGuide()
+}
+
+function showTransfers() {
+  if (!state || $('#transfers').open) return
+  setLimits(state.limits || defaultLimits, state.browserResume)
+  $('#transfers').showModal()
+}
+
+$('#transferQuick').onclick = showTransfers
+$('#editLimits').onclick = showTransfers
+$('#resetLimits').onclick = () => setLimits(defaultLimits, false)
+$('#browserResume').onchange = updateResumeGuide
+$('#speedLimit').oninput = () => {
+  $('#limitsError').textContent = ''
+  $('#speedLimit').removeAttribute('aria-invalid')
+}
+transferForm.onsubmit = async event => {
+  event.preventDefault()
+  const { concurrent, connections, speed, retries, browserResume } = transferForm.elements
+  if (!speed.validity.valid || (speed.valueAsNumber > 0 && speed.valueAsNumber < 16)) {
+    $('#limitsError').textContent = 'Enter a whole number from 16 to 1,000,000 KB/s, or leave the limit blank.'
+    speed.setAttribute('aria-invalid','true')
+    speed.focus()
+    return
+  }
+  const value = {
+    concurrent: Number(concurrent.value), connections: Number(connections.value),
+    speed: Number(speed.value), retries: Number(retries.value)
+  }
+  if (state.windowsBuild) value.browserResume = browserResume.checked
+  const submit = transferForm.querySelector('[type=submit]')
+  submit.disabled = true
+  if (await invoke('limits',value)) $('#transfers').close()
+  submit.disabled = false
+}
+
 function draw(next) {
   const won = !!state && next.marshmallows > state.marshmallows
   const changedMode = !state || state.mini !== next.mini
@@ -91,9 +162,12 @@ function draw(next) {
   $('#collectionTitle').textContent = state.marshmallows + ' toasted marshmallow' + (state.marshmallows === 1 ? '' : 's')
   for (const node of all('.folder')) node.title = node.textContent = next.folder || ''
   const active = state.items.filter(isActive)
-  const featured = active.find(item => item.status === 'downloading') || active[0] || state.items[0]
+  updateActivity(active)
+  const featured = active.find(item => item.status === 'downloading') ||
+    active.find(item => item.status === 'retrying') || active.find(item => item.queuePosition === 1) ||
+    active[0] || state.items[0]
   renderList(state.items,filter,state.mini,featured)
-  updateScene({ idle:!active.length, stopped:featured?.status === 'paused',
+  updateScene({ idle:!active.length, stopped:featured?.status !== 'downloading',
     amount:active.length && featured.total ? featured.received / featured.total : 0, won, still })
   if (won) celebrate()
 }
@@ -102,6 +176,7 @@ async function invoke(action, value) {
   try { draw(await api.invoke(action,value)); return true }
   catch (error) {
     if ($('#add').open) $('#add .error').textContent = error.message
+    else if ($('#transfers').open) $('#limitsError').textContent = error.message || 'Could not save transfer settings.'
     else toast(error.message || 'Could not complete this action.')
     return false
   }
@@ -150,9 +225,9 @@ function confirmAction(action,id) {
   if (cancel && !item) return
   $('#confirmTitle').textContent = cancel ? 'Cancel download?' : 'Clear completed downloads?'
   $('#confirmText').textContent = cancel
-    ? item.name + ' will stop downloading. You can retry from the beginning.'
+    ? item.name + (item.received ? ' will stop downloading. Canceling discards partial progress.' : ' will be canceled.')
     : 'Remove finished downloads from the list? Your files and marshmallows will stay.'
-  $('#decline').textContent = cancel ? 'Keep downloading' : 'Go back'
+  $('#decline').textContent = cancel ? 'Keep download' : 'Go back'
   $('#agree').textContent = cancel ? 'Cancel download' : 'Clear completed'
   $('#agree').onclick = () => {
     $('#confirm').close()

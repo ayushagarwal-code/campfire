@@ -164,7 +164,7 @@ test('rejects redirect loops, unsafe schemes, HTTP failures and truncated respon
     if (req.url === '/unsafe') return res.writeHead(301, { Location: 'file:///secret' }).end();
     if (req.url === '/missing') return res.writeHead(404).end('missing');
     res.writeHead(200, { 'Content-Length': 999, Connection: 'close' }).end('partial');
-  });
+  }, { limits: { retries: 0 } });
   for (const endpoint of ['/loop', '/unsafe', '/missing', '/cut']) manager.add(base + endpoint);
   const items = await finished(manager);
   assert.ok(items.every(item => item.status === 'error' && !item.path && item.error));

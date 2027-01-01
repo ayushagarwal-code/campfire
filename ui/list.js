@@ -14,15 +14,41 @@ function timeLeft(item) {
   return Math.floor(seconds / 3600) + 'h ' + Math.floor(seconds % 3600 / 60) + 'm left'
 }
 
-function details(node, item) {
+function retryLabel(label) {
+  const remaining = Math.ceil((Number(label.dataset.retryAt) - Date.now()) / 1000)
+  return remaining > 0 ? label.dataset.attempt + ' in ' + remaining + 's' : 'Retrying…'
+}
+
+// Retry waits need a clock even when the download engine has no byte updates.
+let countdown
+function updateCountdowns() {
+  let waiting = false
+  for (const label of document.querySelectorAll('[data-retry-at]')) {
+    label.textContent = retryLabel(label)
+    if (Number(label.dataset.retryAt) > Date.now()) waiting = true
+  }
+  countdown = waiting ? setTimeout(updateCountdowns, 500) : null
+}
+
+function details(node, item, mini) {
   const { status, total, received, speed } = item
   const size = bytes(received) + (total > 0 ? ' of ' + bytes(total) : '')
   const parts = []
-  if (item.browser && !node.closest('#compactBar') && status !== 'error') parts.push(['Browser'])
+  if (status === 'queued') {
+    parts.push([item.queuePosition ? 'Queued #' + item.queuePosition : 'Queued','waiting','queue'])
+    if (received || total) parts.push([received ? size : bytes(total)])
+  }
+  if (status === 'retrying') {
+    parts.push([item.retryCount ? 'Retry ' + item.retryCount : 'Retry','waiting','clock',item.retryAt || 0])
+    if (received) parts.push([size])
+  }
   if (status === 'completed') parts.push(['Completed','success','check'],[bytes(received)])
   if (status === 'error') parts.push([item.error || 'Download failed', 'failure'])
   if (status === 'canceled') parts.push(['Canceled'])
-  if (status === 'paused') parts.push(['Paused'],[size])
+  if (status === 'paused') {
+    parts.push(['Paused'])
+    if (received || total) parts.push([size])
+  }
   if (status === 'downloading') {
     parts.push([size])
     if (speed > 0) {
@@ -30,14 +56,23 @@ function details(node, item) {
       if (total > 0) parts.push([timeLeft(item)])
     } else if (!received) parts.push(['Connecting…'])
   }
-  if (node.dataset.content === JSON.stringify(parts)) return
-  node.dataset.content = JSON.stringify(parts)
+  if (!mini && item.browser && status !== 'error') parts.push(['Browser'])
+  const content = JSON.stringify(parts)
+  if (node.dataset.content === content) return
+  node.dataset.content = content
   node.replaceChildren()
-  for (const [text, cls, symbol] of parts) {
+  for (const [text, cls, symbol, retryAt] of parts) {
     const part = document.createElement('span')
     if (cls) part.className = cls
     if (symbol) part.innerHTML = icon(symbol)
-    part.append(text)
+    if (retryAt !== undefined) {
+      const label = document.createElement('span')
+      label.dataset.retryAt = retryAt
+      label.dataset.attempt = text
+      label.textContent = retryLabel(label)
+      part.append(label)
+      if (!countdown) countdown = setTimeout(updateCountdowns, 500)
+    } else part.append(text)
     if (node.childElementCount) node.append(document.createElement('i'))
     node.append(part)
   }
@@ -48,7 +83,7 @@ function actions(item, mini, desktop) {
   const add = (action, text, symbol) => buttons.push(
     '<button data-action="' + action + '" aria-label="' + text + '" title="' + text + '">' + icon(symbol) + '</button>')
   switch (item.status) {
-    case 'downloading': add('pause', 'Pause', 'pause'); break
+    case 'queued': case 'retrying': case 'downloading': add('pause', 'Pause', 'pause'); break
     case 'paused': add('resume', 'Resume', 'play'); break
     case 'completed':
       if (desktop) add('show','Show in folder','folder')
@@ -62,7 +97,7 @@ function actions(item, mini, desktop) {
   return buttons.join('')
 }
 
-export const isActive = item => ['downloading','paused'].includes(item.status)
+export const isActive = item => ['downloading','paused','queued','retrying'].includes(item.status)
 
 function update(row, item, mini) {
   const { id, status, name } = item
@@ -72,7 +107,7 @@ function update(row, item, mini) {
     row.className = (mini ? '' : 'item ') + status
     row.setAttribute('aria-label', name)
     row.innerHTML = (mini ? '' : fileArt(name)) +
-      '<div class="info"><div class="summary"><span class="name"></span><span class="pct"></span></div>' +
+      '<div class="info"><div class="summary"><span class="name"></span><span class="transferInfo" hidden></span><span class="pct"></span></div>' +
       '<div class="track" role="progressbar" aria-label="Download progress"><div class="fill"></div></div>' +
       '<div class="meta"></div></div><div class="buttons">' + actions(item,mini,!!window.campfire) + '</div>'
   }
@@ -82,8 +117,20 @@ function update(row, item, mini) {
     row.setAttribute('aria-label', name)
     if (!mini) row.querySelector('.fileArt').outerHTML = fileArt(name)
   }
+  const capabilities = row.querySelector('.transferInfo')
+  const multiple = status === 'downloading' && item.connections > 1
+  const resumable = isActive(item) && item.resumable
+  const caption = multiple ? item.connections + ' connections' : resumable ? 'Resumable' : ''
+  if (capabilities.dataset.caption !== caption) {
+    capabilities.dataset.caption = caption
+    capabilities.hidden = mini || !caption
+    capabilities.innerHTML = caption ? icon(multiple ? 'connections' : 'check') : ''
+    capabilities.append(caption)
+    capabilities.title = multiple ? 'Active connections for this file' : 'This server supports resuming partial downloads'
+  }
   const track = row.querySelector('.track')
-  track.hidden = !isActive(item)
+  track.setAttribute('aria-label', name + ' progress')
+  track.hidden = !isActive(item) || (status !== 'downloading' && !item.received)
   if (isActive(item)) {
     const pct = item.total ? Math.min(99.9, item.received / item.total * 100) : 0
     const rounded = Math.floor(pct)
@@ -94,7 +141,7 @@ function update(row, item, mini) {
     if (unknown) track.removeAttribute('aria-valuenow')
     else track.setAttribute('aria-valuenow', rounded)
   }
-  details(row.querySelector('.meta'), item)
+  details(row.querySelector('.meta'), item, mini)
 }
 
 export function renderList(items, filter, mini, featured) {

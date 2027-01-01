@@ -56,7 +56,8 @@ test('history retains the destination and retry links while redacting completed 
 
 test('launching with no history or damaged history falls back to an empty state', async t => {
   const { folder, file } = await fixture(t);
-  const initial = { folder, marshmallows: 0, automatic: true, items: [] };
+  const initial = { folder, marshmallows: 0, automatic: true, items: [], browserResume:false,
+    limits:{ concurrent:3, connections:4, speed:0, retries:3 } };
   assert.deepEqual(await loadHistory(file, folder), initial);
   await fs.writeFile(file, '{');
   assert.deepEqual(await loadHistory(file, folder), initial);

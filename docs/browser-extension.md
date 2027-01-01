@@ -19,6 +19,10 @@ You stay in control. Switch off **Capture downloads** to let your browser handle
 
 Some sites require cookies or generate files inside the browser. Those downloads stay there. The extension also skips private windows, other extensions' downloads, scripts and common executable formats.
 
+## After closing Campfire
+
+In v0.3.0, open **Settings → Transfer settings → Edit** and enable **Remember browser downloads** to keep unfinished browser downloads across restarts. Windows encrypts the saved links for this account. Campfire checks each link again before resuming. Expired links need to be downloaded again from the website. With the switch off, unfinished browser links are forgotten when you quit.
+
 ## Why the extension requests permissions
 
 | Permission | Purpose |

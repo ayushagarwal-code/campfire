@@ -27,7 +27,21 @@ Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link
 
 > **Windows signing notice**
 >
-> Releases v0.1.0 and v0.2.0 lack a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
+> Releases through v0.3.0 lack a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
+
+## Tune your downloads
+
+Open **Settings → Transfer settings → Edit**, or use the button beside the download folder.
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| Simultaneous downloads | 3 | Run 1–8 files at once. Extra files wait in order. Pausing a file frees a slot. |
+| Connections per file | 4 | Choose 1, 2, 4 or 8 connections. Campfire can fetch parts of a file in parallel from 4 MiB up when the server supports byte ranges and supplies a reliable file identifier. |
+| Total speed limit | Unlimited | Enter a shared limit in KB/s. For example, 500 covers all your active downloads together. Clear the field to remove the limit. |
+| Automatic retries | 3 | Retry temporary connection or server failures up to five times, or switch retries off. |
+| Remember browser downloads | Off | Allow Windows to encrypt and save unfinished browser links for the next session. |
+
+**Leaving a download overnight?** Choose **Save and quit** to keep your queue. When Campfire opens again, active files continue, queued files wait for their turn and paused files stay paused. Campfire checks the saved bytes and server response before reusing partial files. If the file changed or the server cannot resume, the transfer starts over. A link that has expired needs a fresh link from the website.
 
 ## Connect Chrome or Microsoft Edge
 
@@ -58,10 +72,10 @@ For more details, see [how the extension works](docs/browser-extension.md) and [
 
 ## Updates and troubleshooting
 
-Campfire checks GitHub Releases at launch and daily while open. You can disable automatic checks in Settings. Each update is checked against Campfire's embedded verification key, then verified again before installation. Finish or cancel active and paused transfers before restarting.
+Campfire checks GitHub Releases at launch and daily while open. You can disable automatic checks in Settings. Each update is checked against Campfire's embedded verification key, then verified again before installation. Finish or cancel any downloading, queued, retrying or paused files before installing the update. Campfire backs up your history and settings first.
 
 - **The extension cannot connect.** Check that you used the Windows installer, loaded the folder from the installed app and enabled the extension in the current browser profile. Click **Check connection** again.
-- **A download stopped.** Pause holds the current connection. If it expires, retry starts from the beginning. After quitting, restart unfinished browser downloads from the original website.
+- **An unfinished browser download disappeared after quitting.** Browser links stay in memory by default. Start the download again on the original website. Turn on **Remember browser downloads** in Transfer settings to keep future links on this PC.
 - **You're moving the ZIP copy.** Turn off startup before moving it. An in-app update installs the newer copy in the standard Windows location. Use the installed copy going forward.
 - **You found a bug.** [Open an issue](https://github.com/ayushagarwal-code/campfire/issues/new) with your Windows, browser and Campfire versions, what you did and what you expected. Remove private download URLs, tokens, account details and local paths first.
 
@@ -76,6 +90,7 @@ Use Node.js 24 and npm. Windows packaging also requires Go 1.26 or later. Run `n
 | `go test -C native ./...` | Check the native messaging helper |
 | `node native/smoke.cjs` | Exercise the compiled Windows helper and local named pipe after building |
 | `node scripts/browser-smoke.cjs` | Test an installed copy on a clean Windows test account with Chrome for Testing. Set `INSTALLED_APP` to the path of Campfire.exe and run `npx playwright-core install chromium --no-shell` first |
+| `node scripts/transfer-smoke.cjs` | Test queueing, throttling, retry and resume after closing the installed app. Set `INSTALLED_APP` on a clean Windows test account first. |
 | `npm run dev` | Preview the interface with simulated downloads in a browser |
 | `npm run dist:win` | Build the x64 Windows installer, ZIP and checksums in `dist/` on Windows |
 
