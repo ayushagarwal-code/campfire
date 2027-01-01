@@ -1,0 +1,288 @@
+'use strict';
+
+const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { createManager } = require('./downloads.cjs');
+const { createUpdater, cleanupStale } = require('./updates.cjs');
+const { loginPreference, appId, argument } = require('./startup.cjs');
+const { loadHistory, updateHistory, publicItem, saveHistory } = require('./history.cjs');
+
+const pageURL = pathToFileURL(path.join(__dirname, '../ui/index.html')).href;
+const minWidth = 680, minHeight = 560;
+const miniWidth = 416, miniHeight = 216;
+
+function createWindow() {
+  const win = new BrowserWindow({
+    title: 'Campfire', width: 1040, height: 800, minWidth, minHeight,
+    frame: false, fullscreenable: false, show: false, backgroundColor: '#191722',
+    icon: path.join(__dirname, '../ui/assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false, navigateOnDragDrop: false
+    }
+  });
+  win.setMenu(null);
+  const contents = win.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.on('will-frame-navigate', event => event.preventDefault());
+  contents.session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
+  contents.session.setPermissionCheckHandler(() => false);
+  contents.session.on('will-download', event => event.preventDefault());
+  win.once('ready-to-show', () => win.show());
+  return win;
+}
+
+function defaultFolder() {
+  const downloads = app.getPath('downloads');
+  // Linux can return the home directory when XDG_DOWNLOAD_DIR is unset.
+  return process.platform === 'linux' && downloads === app.getPath('home')
+    ? path.join(downloads, 'Downloads') : downloads;
+}
+
+async function ensureFolder(folder) {
+  if (app.isPackaged) {
+    const relative = path.relative(path.dirname(process.execPath), folder);
+    if (!relative || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) {
+      throw new Error('Choose a folder outside the Campfire installation so updates keep your files.');
+    }
+  }
+  try {
+    if (folder === defaultFolder()) await fs.mkdir(folder, { recursive: true });
+    if ((await fs.stat(folder)).isDirectory()) return;
+  } catch { /* Show the same recovery action for a missing or inaccessible directory. */ }
+  throw new Error('Download folder unavailable. Choose another folder.');
+}
+
+async function start() {
+  const file = path.join(app.getPath('userData'), 'campfire.json');
+  const history = await loadHistory(file, defaultFolder());
+  const login = loginPreference(app);
+  let startup = login.read();
+  const win = createWindow();
+  let restore = null;
+  let closing = false;
+  let lastWrite = Promise.resolve();
+  const windowsBuild = app.isPackaged && process.platform === 'win32';
+  const directory = path.join(app.getPath('userData'), 'updates');
+  const updater = createUpdater({ currentVersion: app.getVersion(), directory, onChange: notify });
+  const hasActive = () => history.items.some(item => ['downloading', 'paused'].includes(item.status));
+
+  // Serialize writes so an older snapshot cannot overwrite a newer one.
+  function persist() {
+    lastWrite = lastWrite.catch(() => {}).then(() => saveHistory(file, history));
+    lastWrite.catch(error => console.warn('Could not save Campfire history.', error.code));
+    return lastWrite;
+  }
+
+  function snapshot() {
+    return {
+      items: history.items.map(publicItem),
+      folder: history.folder, marshmallows: history.marshmallows,
+      mini: Boolean(restore), maximized: !restore && win.isMaximized(), startup,
+      version: app.getVersion(), update: updater.state(), windowsBuild, automatic: history.automatic
+    };
+  }
+
+  function notify() {
+    if (!win.isDestroyed()) win.webContents.send('campfire:change', snapshot());
+  }
+
+  const manager = createManager({
+    getDirectory: () => history.folder,
+    initialItems: history.items,
+    onChange(items) {
+      if (updateHistory(history, items)) persist();
+      notify();
+    }
+  });
+  history.items = manager.list();
+
+  async function install() {
+    if (!windowsBuild) throw new Error('Updates require a packaged Windows app.');
+    if (hasActive()) throw new Error('Finish or cancel your active downloads before installing.');
+    closing = true;
+    try {
+      await persist();
+      await fs.copyFile(file, file + '.before-update');
+      win.webContents.session.flushStorageData();
+      const installer = await updater.verifiedInstaller();
+      // The NSIS updater retains the current installation and profile, then restarts Campfire.
+      const child = spawn(installer, ['/S', '--updated', '--force-run'], {
+        detached: true, stdio: 'ignore', shell: false
+      });
+      await once(child, 'spawn');
+      child.unref();
+      win.destroy();
+    } catch (error) {
+      closing = false;
+      if (updater.state().status === 'error') throw error;
+      throw new Error('Could not safely start the installer. Your current installation is still open.');
+    }
+  }
+
+  function toggleMini() {
+    if (!restore) {
+      const { x, y, width, height } = screen.getDisplayMatching(win.getBounds()).workArea;
+      restore = { bounds: win.getNormalBounds(), maximized: win.isMaximized() };
+      if (restore.maximized) win.unmaximize();
+      win.setMinimumSize(miniWidth, miniHeight);
+      win.setBounds({
+        x: x + width - miniWidth - 16, y: y + height - miniHeight - 16,
+        width: miniWidth, height: miniHeight
+      });
+      win.setResizable(false);
+      win.setMaximizable(false);
+      win.setAlwaysOnTop(true);
+    } else {
+      const { bounds, maximized } = restore;
+      restore = null;
+      win.setAlwaysOnTop(false);
+      win.setResizable(true);
+      win.setMaximizable(true);
+      win.setMinimumSize(minWidth, minHeight);
+      win.setBounds(bounds);
+      if (maximized) win.maximize();
+    }
+    notify();
+  }
+
+  win.on('maximize', notify);
+  win.on('unmaximize', notify);
+  win.on('focus', () => {
+    const enabled = login.read();
+    if (enabled !== startup) { startup = enabled; notify(); }
+  });
+  win.on('close', async event => {
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    const active = hasActive();
+    if (active) {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning', title: 'Quit Campfire?', message: 'Cancel unfinished downloads and quit?',
+        detail: 'You can retry them from the beginning next time you open Campfire.',
+        buttons: ['Stay in Campfire', 'Cancel downloads and quit'], defaultId: 0, cancelId: 0, noLink: true
+      });
+      if (response !== 1) {
+        closing = false;
+        return;
+      }
+    }
+    try {
+      await manager.shutdown();
+      await persist();
+    } catch {
+      dialog.showErrorBox('Campfire', 'Could not finish saving your download history.');
+    }
+    win.destroy();
+  });
+
+  ipcMain.handle('campfire:invoke', async (event, action, value) => {
+    const frame = event.senderFrame;
+    if (event.sender !== win.webContents || !frame || frame !== win.webContents.mainFrame || frame.url !== pageURL) {
+      throw new Error('Untrusted sender.');
+    }
+    if (closing) throw new Error('Campfire is closing.');
+    const previousWrite = lastWrite;
+    switch (action) {
+      case 'get': break;
+      case 'checkUpdate': await updater.check(); break;
+      case 'downloadUpdate':
+        if (!windowsBuild) throw new Error('Use the Windows build to download updates.');
+        await updater.download();
+        break;
+      case 'installUpdate': return install();
+      case 'automatic':
+        if (typeof value !== 'boolean' || !windowsBuild) throw new Error('Invalid update preference.');
+        history.automatic = value;
+        persist();
+        notify();
+        break;
+      case 'startup':
+        login.write(value);
+        startup = login.read();
+        notify();
+        break;
+      case 'add': case 'retry':
+        await ensureFolder(history.folder);
+        if (closing) throw new Error('Campfire is closing.');
+        manager[action](value);
+        break;
+      case 'pause': case 'resume': case 'cancel': case 'remove':
+        manager[action](value);
+        break;
+      case 'clearCompleted': manager.clearCompleted(); break;
+      case 'show': {
+        const item = history.items.find(item => item.id === value && item.status === 'completed');
+        if (!item?.path || !path.isAbsolute(item.path) || !(await fs.stat(item.path).catch(() => null))?.isFile()) {
+          throw new Error('This file has moved or is no longer available.');
+        }
+        shell.showItemInFolder(item.path);
+        break;
+      }
+      case 'chooseFolder': {
+        const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+          title: 'Choose download folder', defaultPath: history.folder,
+          properties: ['openDirectory', 'createDirectory']
+        });
+        if (!canceled && filePaths.length) {
+          await ensureFolder(filePaths[0]);
+          history.folder = filePaths[0];
+          persist();
+          notify();
+        }
+        break;
+      }
+      case 'openFolder': {
+        const folder = history.folder;
+        await ensureFolder(folder);
+        if (await shell.openPath(folder)) throw new Error('Could not open the download folder.');
+        break;
+      }
+      case 'minimize': win.minimize(); break;
+      case 'maximize':
+        if (!restore) win.isMaximized() ? win.unmaximize() : win.maximize();
+        break;
+      case 'mini': toggleMini(); break;
+      case 'close': win.close(); break;
+      default: throw new Error('Unknown Campfire action.');
+    }
+    if (lastWrite !== previousWrite) {
+      try { await lastWrite; }
+      catch { throw new Error('Could not save download history. Check your disk space.'); }
+    }
+    return snapshot();
+  });
+
+  app.on('second-instance', (_event, argv) => {
+    if (argv.includes(argument)) return;
+    if (restore) toggleMini();
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  if (process.argv.includes(argument)) toggleMini();
+  await win.loadURL(pageURL);
+  if (windowsBuild) {
+    cleanupStale(directory).catch(() => console.warn('Could not clean the update cache.'));
+    const check = () => {
+      if (history.automatic && !closing && !['available','ready'].includes(updater.state().status)) updater.check();
+    };
+    setTimeout(check, 15000).unref();
+    setInterval(check, 86400000).unref();
+  }
+}
+
+app.setAppUserModelId(appId);
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(start).catch(error => {
+    dialog.showErrorBox('Campfire could not start', error.message);
+    app.quit();
+  });
+}

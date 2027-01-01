@@ -1,0 +1,64 @@
+{
+  "name": "campfire",
+  "version": "0.1.0",
+  "private": true,
+  "productName": "Campfire",
+  "description": "A cozy desktop download manager",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "dev": "node scripts/preview.cjs",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "postdist:win": "node scripts/pack-checksums.cjs",
+    "smoke": "node scripts/smoke.cjs"
+  },
+  "build": {
+    "appId": "app.campfire.downloads",
+    "files": [
+      "desktop/**/*",
+      "ui/**/*"
+    ],
+    "win": {
+      "icon": "ui/assets/icon.ico",
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "artifactName": "Campfire-windows-x64.${ext}",
+      "signtoolOptions": {
+        "signingHashAlgorithms": ["sha256"]
+      }
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowElevation": false,
+      "perMachine": false,
+      "artifactName": "Campfire-Setup-x64.${ext}",
+      "differentialPackage": false,
+      "packElevateHelper": false,
+      "include": "build/installer.nsh"
+    },
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
+    "publish": null,
+    "electronLanguages": [
+      "en-US"
+    ]
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "author": "Campfire contributors",
+  "overrides": {
+    "semver@7.7.4": "7.8.6",
+    "minimatch@>=9 <11": "11.0.33",
+    "tar@7": "8.2.4"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

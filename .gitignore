@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+*.pfx
+*.p12
+*.key
+*.pem
+!desktop/update-key.pem
+.env
+.env.*

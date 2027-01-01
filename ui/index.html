@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Campfire</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="assets/fire.svg">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="landscape" role="img" aria-label="A raccoon roasting a marshmallow beside a lakeside campfire at dusk">
+        <img src="assets/camp.png" alt="" draggable="false">
+        <canvas id="lights" width="543" height="181" aria-hidden="true"></canvas>
+      </div>
+      <div class="toolbar">
+        <div class="brand"><img src="assets/fire.svg" draggable="false" alt="">Campfire</div>
+        <div class="tools">
+          <button id="quickAdd" class="glass" aria-label="New download" data-icon="plus"></button>
+          <button id="rewards" class="glass" aria-label="Toasted marshmallows"><span data-mallow></span><span id="earned">0</span></button>
+          <button id="sound" class="glass" aria-label="Turn on campfire sounds" data-icon="quiet"></button>
+          <button id="compact" class="glass" aria-label="Mini mode" data-icon="small"></button>
+          <button id="settings" class="glass" aria-label="Settings" data-icon="setting"></button>
+          <button id="quickClose" class="glass" aria-label="Close Campfire" data-icon="close" data-action="close"></button>
+        </div>
+        <div class="windows desktop-only">
+          <button data-action="minimize" aria-label="Minimize" data-icon="minus"></button>
+          <button id="maximize" data-action="maximize" aria-label="Maximize" data-icon="maximize"></button>
+          <button data-action="close" aria-label="Close" data-icon="close"></button>
+        </div>
+      </div>
+      <div class="reward" hidden><span data-mallow></span> +1 marshmallow!</div>
+    </header>
+    <main>
+      <div class="titlebar">
+        <h1>Downloads</h1>
+        <div class="actions">
+          <button class="secondary desktop-only" aria-label="Open downloads folder" data-action="openFolder" data-icon="folder"></button>
+          <button id="new" class="primary"><span data-icon="plus"></span>New download</button>
+        </div>
+      </div>
+      <nav aria-label="Filter downloads">
+        <button data-tab="all" aria-pressed="true">All <b>0</b></button>
+        <button data-tab="active" aria-pressed="false">Active <b>0</b></button>
+        <button data-tab="completed" aria-pressed="false">Completed <b>0</b></button>
+        <button id="clear" hidden><span data-icon="erase"></span>Clear completed</button>
+      </nav>
+      <div id="list" aria-label="Download list"></div>
+      <section id="empty" hidden>
+        <div class="embers"><img src="assets/fire.svg" alt=""></div>
+        <h2></h2><p></p>
+      </section>
+      <p class="web-only preview-note">Interactive preview with sample files <span>·</span> <button id="restart">Reset preview</button></p>
+    </main>
+    <div id="compactBar" hidden></div>
+    <div id="message" role="status" hidden></div>
+    <div id="drop" hidden>Drop a link to start</div>
+  </div>
+  <dialog id="add" aria-labelledby="addTitle">
+    <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
+    <h2 id="addTitle">New download</h2>
+    <form novalidate>
+      <label for="link">Download link</label>
+      <div class="field"><span data-icon="link"></span><input type="url" placeholder="https://example.com/file.zip" id="link" autocomplete="off" spellcheck="false" required autofocus></div>
+      <p class="hint desktop-only">Use a direct link to a file you trust.</p>
+      <div class="web-only">
+        <p class="hint">Links simulate a download in this preview. The Windows app saves real files.</p>
+        <button id="example" type="button">Use a sample link</button>
+      </div>
+      <div class="desktop-only directory"><label>Save to</label>
+        <div class="path"><span data-icon="folder"></span><span class="folder"></span><button type="button" data-action="chooseFolder">Change</button></div>
+      </div>
+      <p class="error" role="alert"></p>
+      <footer><button class="dismiss secondary" type="button">Cancel</button><button class="primary" type="submit"><span data-icon="download"></span>Start download</button></footer>
+    </form>
+  </dialog>
+  <dialog id="preferences" aria-labelledby="prefTitle">
+    <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
+    <h2 id="prefTitle">Settings</h2>
+    <div class="desktop-only directory"><label>Download folder</label>
+      <div class="path"><span data-icon="folder"></span><span class="folder"></span><button data-action="chooseFolder">Change</button></div>
+    </div>
+    <div class="switches">
+      <label id="startupRow" hidden><span>Start with Windows<small>Open in mini mode when you sign in</small></span><input type="checkbox" id="startupSetting"></label>
+      <label>Campfire sounds <input type="checkbox" id="audioSetting"></label>
+      <label>Reduce motion <input type="checkbox" id="motionSetting"></label>
+      <label id="autoRow" hidden><span>Check for updates automatically<small>At launch and daily while open</small></span><input type="checkbox" id="automatic"></label>
+    </div>
+    <section class="desktop-only version">
+      <div><strong id="installed"></strong><button id="updateAction">Check for updates</button></div>
+      <p id="updateStatus" class="hint" role="status"></p>
+    </section>
+    <p class="hint web-only">Each completed download earns a toasted marshmallow. Clearing your history keeps your files and rewards.</p>
+    <footer><button class="dismiss primary">Done</button></footer>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <footer><button type="button" class="dismiss secondary" id="decline"></button><button id="agree" class="primary"></button></footer>
+  </dialog>
+  <dialog id="collection" aria-labelledby="collectionTitle">
+    <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
+    <div data-mallow></div>
+    <h2 id="collectionTitle"></h2>
+    <p>Every finished download toasts one marshmallow. You keep them even after clearing your list.</p>
+    <button class="dismiss primary">Back to camp</button>
+  </dialog>
+  <audio src="assets/woods.ogg" loop preload="none" id="woods"></audio>
+</body>
+</html>
