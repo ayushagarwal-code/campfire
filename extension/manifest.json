@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Campfire for Windows",
+  "version": "0.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlaWWIHw91c3Oih6kNhbzO0OrDo4cApfH3abkNZOQNjAokX89kn+jgxW2wSysE1UIk44zs2lPA7V7KXimyKga00IY1Fnf1yrVd+SL3Vhno1btbVJYplpbc/dA28xaRG6hRX9f4h0pI8o82CpscuJlRhOkN1Kp3C2iJi5WWvDWlhYhUTGFxrXXTQiqdULcb+N6LauRGqg2MpXmLcZKQkHhvb+1I73OwDsa0mrWM0WEsnk+2x0w4iHYreVYQUga6jzoQ2d5XECihifA9w0u+D87D/Fj1MbxJuhdNRZZvqS1MLA2KSQQ0hoigDTnCaRwL2a5NjZrE857PvfdAIy+NqEHbwIDAQAB",
+  "description": "Connect browser downloads to Campfire on this PC.",
+  "permissions": [
+    "downloads",
+    "nativeMessaging",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "action": {
+    "default_title": "Campfire",
+    "default_popup": "popup.html"
+  }
+}

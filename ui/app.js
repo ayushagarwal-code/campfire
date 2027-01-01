@@ -78,6 +78,8 @@ function draw(next) {
   state = next
   document.body.classList.toggle('mini',state.mini)
   document.body.classList.toggle('still',still)
+  $('#browserRow').hidden = !state.extensionFolder
+  $('#extensionPath').textContent = $('#extensionPath').title = state.extensionFolder || ''
   $('#startupRow').hidden = typeof state.startup !== 'boolean'
   $('#startupSetting').checked = state.startup === true
   updateControl(next)
@@ -192,6 +194,16 @@ $('#startupSetting').onchange = async event => {
   checkbox.disabled = false
 }
 $('#sound').onclick = () => sound($('#woods').paused)
+$('#setupBrowser').onclick = () => $('#browserSetup').showModal()
+$('#copyExtension').onclick = async () => {
+  if (await invoke('copyExtension')) {
+    $('#copyExtension').textContent = 'Copied'
+    setTimeout(() => { $('#copyExtension').textContent = 'Copy path' }, 2000)
+  }
+}
+api.onCapture?.(() => {
+  if (state && filter === 'completed') toggleFilter('all')
+})
 $('#settings').onclick = () => $('#preferences').showModal()
 $('#rewards').onclick = () => $('#collection').showModal()
 $('#new').onclick = () => newDownload()

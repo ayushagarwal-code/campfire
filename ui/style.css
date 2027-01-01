@@ -216,3 +216,14 @@ input:checked:before{transform:translateX(17px);background:#3a2022}
 .desktop:not(.mini) .tools{gap:7px}
 .windows{margin-right:-12px}
 .windows button{width:34px}
+#browserRow{margin-top:16px;display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:800;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#browserRow small{display:block;color:var(--dim);font-size:13px;font-weight:600}
+#setupBrowser{color:var(--accent);padding:9px 12px;background:var(--bg);font-size:14px}
+#browserSetup h2{margin-bottom:6px}
+#browserSetup .hint{color:var(--dim)}
+#browserSetup ol{padding-left:21px;font-size:15px;line-height:1.55}
+#browserSetup li{padding-left:5px;margin:14px 0}
+#browserSetup li::marker,#browserSetup code{color:var(--bright);font-weight:800}
+#browserSetup code{font-size:13px;user-select:text}
+#extensionPath{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text;direction:rtl;text-align:left}
+#browserSetup .path{margin-top:10px}

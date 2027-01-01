@@ -1,6 +1,6 @@
 {
   "name": "campfire",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "productName": "Campfire",
   "description": "A cozy desktop download manager",
@@ -11,7 +11,8 @@
     "dev": "node scripts/preview.cjs",
     "dist:win": "node scripts/pack-windows.cjs",
     "postdist:win": "node scripts/pack-checksums.cjs",
-    "smoke": "node scripts/smoke.cjs"
+    "smoke": "node scripts/smoke.cjs",
+    "predist:win": "node scripts/build-bridge.cjs"
   },
   "build": {
     "appId": "app.campfire.downloads",
@@ -27,7 +28,9 @@
       ],
       "artifactName": "Campfire-windows-x64.${ext}",
       "signtoolOptions": {
-        "signingHashAlgorithms": ["sha256"]
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
       }
     },
     "nsis": {
@@ -45,6 +48,23 @@
     "publish": null,
     "electronLanguages": [
       "en-US"
+    ],
+    "extraResources": [
+      {
+        "from": "extension",
+        "to": "extension",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "build/native-host.json",
+        "to": "native-host.json"
+      },
+      {
+        "from": "build/generated/CampfireBridge.exe",
+        "to": "CampfireBridge.exe"
+      }
     ]
   },
   "devDependencies": {

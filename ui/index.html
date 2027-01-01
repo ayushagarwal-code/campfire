@@ -83,6 +83,10 @@
     <div class="desktop-only directory"><label>Download folder</label>
       <div class="path"><span data-icon="folder"></span><span class="folder"></span><button data-action="chooseFolder">Change</button></div>
     </div>
+    <div id="browserRow" hidden>
+      <span>Browser downloads<small>Chrome and Microsoft Edge</small></span>
+      <button id="setupBrowser">Set up</button>
+    </div>
     <div class="switches">
       <label id="startupRow" hidden><span>Start with Windows<small>Open in mini mode when you sign in</small></span><input type="checkbox" id="startupSetting"></label>
       <label>Campfire sounds <input type="checkbox" id="audioSetting"></label>
@@ -95,6 +99,20 @@
     </section>
     <p class="hint web-only">Each completed download earns a toasted marshmallow. Clearing your history keeps your files and rewards.</p>
     <footer><button class="dismiss primary">Done</button></footer>
+  </dialog>
+  <dialog id="browserSetup" aria-labelledby="browserTitle">
+    <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
+    <h2 id="browserTitle">Browser downloads</h2>
+    <p class="hint">Set up once in each browser. Campfire takes direct file links and leaves protected downloads in your browser.</p>
+    <ol>
+      <li>Open <code>chrome://extensions</code> in Chrome or <code>edge://extensions</code> in Edge.</li>
+      <li>Turn on <strong>Developer mode</strong> and choose <strong>Load unpacked</strong>.</li>
+      <li>Select this folder from the installed Windows app.
+        <div class="path"><span data-icon="folder"></span><span id="extensionPath"></span><button id="copyExtension">Copy path</button></div>
+      </li>
+      <li>Open the Campfire extension and choose <strong>Check connection</strong>. You can switch capture off there anytime.</li>
+    </ol>
+    <footer><button class="secondary" data-action="openExtension">Open folder</button><button class="dismiss primary">Done</button></footer>
   </dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">
     <h2 id="confirmTitle"></h2>

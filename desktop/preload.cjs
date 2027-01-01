@@ -10,6 +10,12 @@ contextBridge.exposeInMainWorld('campfire', {
       throw new Error(error.message.replace(/^Error invoking remote method 'campfire:invoke': \w+: /, ''));
     }
   },
+  onCapture(callback) {
+    if (typeof callback !== 'function') throw new TypeError('Expected a capture listener.');
+    const listener = () => callback();
+    ipcRenderer.on('campfire:captured', listener);
+    return () => ipcRenderer.removeListener('campfire:captured', listener);
+  },
   onChange(callback) {
     if (typeof callback !== 'function') throw new TypeError('Expected a change listener.');
     const listener = (_event, state) => callback(state);

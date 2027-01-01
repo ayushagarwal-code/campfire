@@ -9,3 +9,5 @@ dist/
 !desktop/update-key.pem
 .env
 .env.*
+
+build/generated/

@@ -39,12 +39,13 @@ function updateHistory(history, items) {
 }
 
 // Never pass source links or local file paths to the page.
-function publicItem({ id, name, received, speed, total, createdAt, completedAt, status, error }) {
-  return { id, name, received, speed, total, createdAt, completedAt, status, error };
+function publicItem({ id, browser, name, received, speed, total, createdAt, completedAt, status, error }) {
+  return { id, ...(browser ? { browser: true } : {}), name, received, speed, total, createdAt, completedAt, status, error };
 }
 
 async function saveHistory(file, { folder, marshmallows, items, automatic = true }) {
-  const records = items.map(item => {
+  // Browser-provided URLs may contain temporary tokens. Keep them in memory only.
+  const records = items.filter(item => !item.browser || item.status === 'completed').map(item => {
     const record = publicItem(item);
     // Only unfinished downloads need the original link for retry.
     if (item.status === 'completed') record.path = item.path;

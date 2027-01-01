@@ -1,17 +1,19 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, screen, shell, clipboard } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+const { listenBrowser } = require('./browser.cjs');
 const { createManager } = require('./downloads.cjs');
 const { createUpdater, cleanupStale } = require('./updates.cjs');
 const { loginPreference, appId, argument } = require('./startup.cjs');
 const { loadHistory, updateHistory, publicItem, saveHistory } = require('./history.cjs');
 
 const pageURL = pathToFileURL(path.join(__dirname, '../ui/index.html')).href;
+const fromBrowser = '--browser-download';
 const minWidth = 680, minHeight = 560;
 const miniWidth = 416, miniHeight = 216;
 
@@ -69,6 +71,8 @@ async function start() {
   let lastWrite = Promise.resolve();
   const windowsBuild = app.isPackaged && process.platform === 'win32';
   const directory = path.join(app.getPath('userData'), 'updates');
+  const extension = path.join(process.resourcesPath, 'extension');
+  let browser = null;
   const updater = createUpdater({ currentVersion: app.getVersion(), directory, onChange: notify });
   const hasActive = () => history.items.some(item => ['downloading', 'paused'].includes(item.status));
 
@@ -84,7 +88,8 @@ async function start() {
       items: history.items.map(publicItem),
       folder: history.folder, marshmallows: history.marshmallows,
       mini: Boolean(restore), maximized: !restore && win.isMaximized(), startup,
-      version: app.getVersion(), update: updater.state(), windowsBuild, automatic: history.automatic
+      version: app.getVersion(), update: updater.state(), windowsBuild, automatic: history.automatic,
+      extensionFolder: windowsBuild ? extension : null
     };
   }
 
@@ -165,7 +170,7 @@ async function start() {
     if (active) {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning', title: 'Quit Campfire?', message: 'Cancel unfinished downloads and quit?',
-        detail: 'You can retry them from the beginning next time you open Campfire.',
+        detail: 'Browser downloads must be started again from the website. You can retry pasted links from your list.',
         buttons: ['Stay in Campfire', 'Cancel downloads and quit'], defaultId: 0, cancelId: 0, noLink: true
       });
       if (response !== 1) {
@@ -191,6 +196,14 @@ async function start() {
     const previousWrite = lastWrite;
     switch (action) {
       case 'get': break;
+      case 'copyExtension':
+        if (!windowsBuild) throw new Error('Install Campfire on Windows to connect your browser.');
+        await fs.access(path.join(extension, 'manifest.json'));
+        clipboard.writeText(extension);
+        break;
+      case 'openExtension':
+        if (!windowsBuild || await shell.openPath(extension)) throw new Error('Cannot find the extension. Reinstall Campfire.');
+        break;
       case 'checkUpdate': await updater.check(); break;
       case 'downloadUpdate':
         if (!windowsBuild) throw new Error('Use the Windows build to download updates.');
@@ -260,12 +273,29 @@ async function start() {
   });
 
   app.on('second-instance', (_event, argv) => {
-    if (argv.includes(argument)) return;
+    if (argv.includes(argument) || argv.includes(fromBrowser)) return;
     if (restore) toggleMini();
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  if (process.argv.includes(argument)) toggleMini();
+  if (process.argv.includes(argument) || process.argv.includes(fromBrowser)) toggleMini();
+  if (windowsBuild) {
+    try {
+      browser = await listenBrowser(app.getPath('userData'), {
+        manager, version: app.getVersion(),
+        canAccept: () => !closing && !win.isDestroyed(),
+        prepareFolder: () => ensureFolder(history.folder),
+        onAccepted() {
+          if (win.isMinimized()) win.restore();
+          win.webContents.send('campfire:captured');
+        }
+      });
+      win.once('closed', () => browser.close());
+    } catch {
+      // The extension will leave the download with the browser.
+      console.warn('Browser integration unavailable.');
+    }
+  }
   await win.loadURL(pageURL);
   if (windowsBuild) {
     cleanupStale(directory).catch(() => console.warn('Could not clean the update cache.'));

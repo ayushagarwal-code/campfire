@@ -18,6 +18,7 @@ function details(node, item) {
   const { status, total, received, speed } = item
   const size = bytes(received) + (total > 0 ? ' of ' + bytes(total) : '')
   const parts = []
+  if (item.browser && !node.closest('#compactBar') && status !== 'error') parts.push(['Browser'])
   if (status === 'completed') parts.push(['Completed','success','check'],[bytes(received)])
   if (status === 'error') parts.push([item.error || 'Download failed', 'failure'])
   if (status === 'canceled') parts.push(['Canceled'])

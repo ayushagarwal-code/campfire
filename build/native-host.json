@@ -1,0 +1,7 @@
+{
+  "name": "app.campfire.downloads",
+  "description": "Campfire download manager",
+  "path": "CampfireBridge.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://omkaehimbmhlijoikmondbmblhnanbmn/"]
+}

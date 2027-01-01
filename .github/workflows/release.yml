@@ -4,7 +4,8 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
-      - '!v0.1.0' # The first release was packaged manually.
+      - '!v0.1.0'
+      - '!v0.2.0' # These two releases use a separately verified update signature.
 
 permissions:
   contents: read
@@ -42,6 +43,11 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - run: go test -C native ./...
       - run: npm ci
       - run: npm test
       - run: npm run smoke
@@ -99,7 +105,8 @@ jobs:
           $app = 'dist/win-unpacked/Campfire.exe'
           $installer = 'dist/Campfire-Setup-x64.exe'
           if ((Get-Item $installer).Length -gt 256MB) { throw 'Installer exceeds the update size limit.' }
-          foreach ($file in @($app, $installer)) {
+          $bridge = 'dist/win-unpacked/resources/CampfireBridge.exe'
+          foreach ($file in @($app, $bridge, $installer)) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file
             if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
               throw "Untrusted or untimestamped signature on $file ($($sig.Status))."
@@ -118,6 +125,7 @@ jobs:
             throw 'The ZIP does not contain the verified Campfire executable.'
           }
 
+      - run: node native/smoke.cjs dist/win-unpacked/resources/CampfireBridge.exe
       - name: Sign and verify the versioned update
         env:
           CAMPFIRE_UPDATE_KEY: ${{ secrets.CAMPFIRE_UPDATE_KEY }}
