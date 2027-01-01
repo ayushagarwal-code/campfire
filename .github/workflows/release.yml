@@ -1,0 +1,166 @@
+name: Signed Windows release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - '!v0.1.0' # The first release was packaged manually.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'ayushagarwal-code/campfire' && github.event.created
+    runs-on: windows-2025
+    environment: release
+    timeout-minutes: 40
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        id: checkout
+        with:
+          persist-credentials: false
+
+      - name: Check the release tag and update key configuration
+        env:
+          HAS_UPDATE_KEY: ${{ secrets.CAMPFIRE_UPDATE_KEY != '' }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^(0|[1-9][0-9]{0,14})(\.(0|[1-9][0-9]{0,14})){2}$' -or $env:GITHUB_REF_NAME -cne "v$version") {
+            throw 'The stable release tag must match the package.json version.'
+          }
+          if ($env:HAS_UPDATE_KEY -ne 'true') { throw 'Missing CAMPFIRE_UPDATE_KEY.' }
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run smoke
+
+      - name: Package with a Windows signing certificate
+        if: vars.AZURE_SIGNING_ENDPOINT == ''
+        id: pfx
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if (!$env:WIN_CSC_LINK -or !$env:WIN_CSC_KEY_PASSWORD) { throw 'Missing Windows signing certificate or password.' }
+          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            [Convert]::FromBase64String($env:WIN_CSC_LINK), $env:WIN_CSC_KEY_PASSWORD,
+            [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+          if (!$cert.HasPrivateKey) { throw 'The signing certificate has no private key.' }
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+          $cert.Dispose()
+          npm run dist:win
+
+      - name: Package with Microsoft Artifact Signing
+        if: vars.AZURE_SIGNING_ENDPOINT != ''
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+        run: |
+          if (!$env:AZURE_TENANT_ID -or !$env:AZURE_CLIENT_ID -or !$env:AZURE_CLIENT_SECRET -or
+              !$env:ACCOUNT -or !$env:PROFILE -or !$env:PUBLISHER -or
+              $env:ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$') {
+            throw 'Check the Microsoft Artifact Signing credentials and profile settings.'
+          }
+          $config = (Get-Content package.json -Raw | ConvertFrom-Json -AsHashtable).build
+          $config.win.Remove('signtoolOptions')
+          $config.win.azureSignOptions = @{
+            endpoint = $env:ENDPOINT
+            codeSigningAccountName = $env:ACCOUNT
+            certificateProfileName = $env:PROFILE
+            publisherName = $env:PUBLISHER
+          }
+          $file = Join-Path $env:RUNNER_TEMP 'azure-signing.json'
+          $config | ConvertTo-Json -Depth 32 | Set-Content $file -Encoding utf8
+          npm run dist:win -- --config "$file"
+
+      - name: Verify Windows trust, timestamps and publisher
+        env:
+          THUMBPRINT: ${{ steps.pfx.outputs.thumbprint }}
+          PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+        run: |
+          $app = 'dist/win-unpacked/Campfire.exe'
+          $installer = 'dist/Campfire-Setup-x64.exe'
+          if ((Get-Item $installer).Length -gt 256MB) { throw 'Installer exceeds the update size limit.' }
+          foreach ($file in @($app, $installer)) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
+              throw "Untrusted or untimestamped signature on $file ($($sig.Status))."
+            }
+            if ($env:ENDPOINT) {
+              if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:PUBLISHER) {
+                throw "Unexpected Microsoft Artifact Signing publisher on $file."
+              }
+            } elseif (!$env:THUMBPRINT -or $sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) {
+              throw "Unexpected signing certificate on $file."
+            }
+          }
+          $portable = Join-Path $env:RUNNER_TEMP 'portable'
+          Expand-Archive -LiteralPath dist/Campfire-windows-x64.zip -DestinationPath $portable
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash "$portable/Campfire.exe").Hash) {
+            throw 'The ZIP does not contain the verified Campfire executable.'
+          }
+
+      - name: Sign and verify the versioned update
+        env:
+          CAMPFIRE_UPDATE_KEY: ${{ secrets.CAMPFIRE_UPDATE_KEY }}
+        run: node scripts/sign-update.cjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: signed-windows-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+          path: |
+            dist/Campfire-Setup-x64.exe
+            dist/Campfire-Setup-x64.exe.sig
+            dist/Campfire-windows-x64.zip
+            dist/SHA256SUMS.txt
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: dist
+      - name: Publish the verified release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test -n "$BUILT_COMMIT"
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$BUILT_COMMIT"
+          sha256sum --check --strict SHA256SUMS.txt
+          test -s Campfire-Setup-x64.exe.sig
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest \
+            --title "Campfire $GITHUB_REF_NAME" \
+            Campfire-Setup-x64.exe Campfire-Setup-x64.exe.sig Campfire-windows-x64.zip SHA256SUMS.txt
