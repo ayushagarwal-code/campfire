@@ -26,6 +26,8 @@ async function run() {
   await fs.mkdir(files)
   const payload = Buffer.alloc(512 * 1024, 42)
   const offers = []
+  // Playwright may assign an opaque download GUID in place of the server name.
+  let selectedName
   const server = http.createServer((req,res) => {
     if (req.url === '/') {
       res.writeHead(200,{'Content-type':'text/html'})
@@ -53,6 +55,10 @@ async function run() {
       prepareBrowser(data,opts) {
         assert.equal(new URL(data.url).origin,url)
         offers.push(new URL(data.url).pathname)
+        if (offers.length === 1) {
+          selectedName = data.filename || 'test.zip'
+          assert.match(selectedName, /^(?:test\.zip|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i)
+        }
         console.log('Test offer',offers.at(-1),data.filename,data.mime,data.total)
         return manager.prepareBrowser({...data,url:'http://files.example'+offers.at(-1)},opts)
       },
@@ -95,11 +101,12 @@ async function run() {
       console.log('Browser transfers', rows)
       assert.equal(manager.list().length,1)
       assert.equal(manager.list()[0].status,'completed')
-      assert.deepEqual(await fs.readFile(path.join(files,'test.zip')),payload)
+      assert.equal(manager.list()[0].name,selectedName)
+      assert.deepEqual(await fs.readFile(path.join(files,selectedName)),payload)
       assert.equal(rows.filter(row => row[0] === 'complete').length, link === 'a' ? 0 : link === 'b' ? 1 : 2)
     }
     assert.deepEqual(offers,['/test.zip','/account.zip'])
-    assert.deepEqual(await fs.readdir(files),['test.zip'])
+    assert.deepEqual(await fs.readdir(files),[selectedName])
     console.log('Browser integration verified. Direct link captured once, protected and disabled cases completed in Chromium.')
   } finally {
     await context?.close()
