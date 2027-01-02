@@ -1,8 +1,9 @@
+import { setupPreferences } from './preferences.js'
 import { setupCamp } from './shop.js'
 import { setupAdd } from './add.js'
 import { kinds } from './kinds.mjs'
 import { icon, mallow } from './icons.js'
-import { renderList, isActive, bytes } from './list.js'
+import { renderList, showMore, isActive, bytes } from './list.js'
 import { updateScene } from './scene.js'
 
 const $ = selector => document.querySelector(selector)
@@ -33,6 +34,7 @@ all('[data-icon]').forEach(node => setupIcon(node, node.dataset.icon))
 all('[data-mallow]').forEach(node => { node.innerHTML = mallow })
 $('#rewards').title = 'Marshmallow shop, companions and statistics'
 const campUI = setupCamp(invoke, toast)
+const preferences = setupPreferences(invoke)
 $('#clear').title = 'Clear completed'
 
 function toast(text) {
@@ -55,7 +57,6 @@ function updateControl(next) {
   const { windowsBuild, version, update } = next
   if (!update) return
   $('#autoRow').hidden = !windowsBuild
-  $('#automatic').checked = next.automatic
   $('#installed').textContent = 'Campfire v' + version
   const button = $('#updateAction')
   const status = update.status
@@ -153,36 +154,33 @@ function draw(next) {
   state = next
   document.body.classList.toggle('mini',state.mini)
   document.body.classList.toggle('still',still)
-  $('#browserRow').hidden = !state.extensionFolder
-  $('#extensionPath').textContent = $('#extensionPath').title = state.extensionFolder || ''
-  $('#startupRow').hidden = typeof state.startup !== 'boolean'
-  $('#startupSetting').checked = state.startup === true
-  $('#organize').checked = next.organize === true
+  preferences.draw(state)
   updateControl(next)
   if (changedMode) {
     setupIcon($('#compact'), state.mini ? 'expand' : 'small', state.mini ? 'Expand Campfire' : 'Mini mode')
   }
   setupIcon($('#maximize'),state.maximized ? 'restore' : 'maximize',state.maximized ? 'Restore' : 'Maximize')
-  $('#earned').textContent = state.marshmallows
-  $('#hideTray').hidden = $('#trayRow').hidden = !state.trayAvailable
-  $('#traySetting').checked = !!state.closeToTray
+  if (won || $('#earned').textContent !== String(state.marshmallows)) $('#earned').textContent = state.marshmallows
   campUI.draw(state)
-  for (const node of all('.folder')) node.title = node.textContent = next.folder || ''
   const active = state.items.filter(isActive)
   updateActivity(active)
   const featured = active.find(item => item.status === 'downloading') ||
     active.find(item => item.status === 'retrying') || active.find(item => item.queuePosition === 1) ||
-    active[0] || state.items.filter(i => i.status === 'scheduled').sort((a,b) => a.startAt - b.startAt)[0] || state.items[0]
+    active[0] || state.items.reduce((first, item) => item.status === 'scheduled' &&
+      (!first || item.startAt < first.startAt) ? item : first, null) || state.items[0]
   renderList(state.items,filter,state.mini,featured,$('#search').value,$('#kind').value)
   updateScene({ companion:state.camp.companion, weather:state.camp.weather, idle:!active.length, stopped:featured?.status !== 'downloading',
     amount:active.length && featured.total ? featured.received / featured.total : 0, won, still })
-  if (won) celebrate()
+  if (won) {
+    celebrate()
+    if (!desktop && state.notifications) toast('Sample download finished')
+  }
 }
 
 async function invoke(action, value) {
   try { draw(await api.invoke(action,value)); return true }
   catch (error) {
-    if ($('#add').open) $('#add .error').textContent = error.message
+    if ($('#add').open) $('#add .error').textContent = error.message || 'Could not add the download.'
     else if ($('#transfers').open) $('#limitsError').textContent = error.message || 'Could not save transfer settings.'
     else toast(error.message || 'Could not complete this action.')
     return false
@@ -214,6 +212,14 @@ function search(open) {
   }
 }
 for (const kind of kinds) $('#kind').add(new Option(kind,kind))
+$('#moreDownloads').onclick = () => {
+  const index = $('#list').childElementCount
+  showMore()
+  draw(state)
+  const row = $('#list').children[index]
+  row?.querySelector('button')?.focus({preventScroll:true})
+  row?.scrollIntoView({block:'nearest'})
+}
 $('#find').onclick = () => search($('#searchBar').hidden)
 $('#endSearch').onclick = () => search(false)
 $('#search').oninput = $('#kind').onchange = () => draw(state)
@@ -261,44 +267,20 @@ $('#motionSetting').onchange = event => {
   draw(state)
 }
 $('#audioSetting').onchange = event => sound(event.target.checked)
-$('#organize').onchange = async event => {
-  const field = event.target
-  field.disabled = true
-  if (!await invoke('organize',field.checked)) field.checked = !!state.organize
-  field.disabled = false
-}
-$('#automatic').onchange = event => invoke('automatic',event.target.checked)
 $('#updateAction').onclick = () => {
   const status = state.update.status
   const action = status === 'available' ? 'downloadUpdate' : status === 'ready' ? 'installUpdate' : 'checkUpdate'
   invoke(action)
 }
-$('#startupSetting').onchange = async event => {
-  const checkbox = event.target
-  const enabled = checkbox.checked
-  checkbox.disabled = true
-  if (!await invoke('startup',enabled)) checkbox.checked = !!state.startup
-  checkbox.disabled = false
-}
 $('#sound').onclick = () => sound($('#woods').paused)
-$('#setupBrowser').onclick = () => $('#browserSetup').showModal()
-$('#copyExtension').onclick = async () => {
-  if (await invoke('copyExtension')) {
-    $('#copyExtension').textContent = 'Copied'
-    setTimeout(() => { $('#copyExtension').textContent = 'Copy path' }, 2000)
-  }
-}
 api.onCapture?.(() => {
-  if (state) { resetSearch(); toggleFilter('all') }
+  if (state && !document.querySelector('dialog[open]') && $('#searchBar').hidden) toggleFilter('all')
 })
-$('#settings').onclick = () => $('#preferences').showModal()
-$('#rewards').onclick = campUI.open
-$('#traySetting').onchange = async event => {
-  const field = event.target
-  field.disabled = true
-  if (!await invoke('closeToTray',field.checked)) field.checked = !!state.closeToTray
-  field.disabled = false
+$('#settings').onclick = () => {
+  $('#preferences').showModal()
+  $('#preferences').scrollTop = 0
 }
+$('#rewards').onclick = campUI.open
 $('#new').onclick = () => newDownload()
 $('#quickAdd').onclick = () => newDownload()
 $('#compact').onclick = () => invoke('mini')
@@ -352,6 +334,7 @@ document.addEventListener('dragleave', event => {
 document.addEventListener('drop', event => {
   event.preventDefault()
   $('#drop').hidden = true
+  if ($('dialog[open]') && !$('#add').open) return
   const link = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).filter(v => v && !v.startsWith('#')).join('\n') ||
     event.dataTransfer.getData('text/plain')
   if ($('#add').open) {

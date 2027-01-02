@@ -7,6 +7,7 @@
   <title>Campfire</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="add.css">
+  <link rel="stylesheet" href="appearance.css">
   <link rel="icon" href="assets/fire.svg">
   <script src="app.js" type="module"></script>
 </head>
@@ -36,6 +37,7 @@
       </div>
       <div class="reward" hidden><span data-mallow></span> +1 marshmallow!</div>
     </header>
+    <p id="storageWarning" role="alert" hidden></p>
     <main>
       <div class="titlebar">
         <div class="downloadHeading">
@@ -71,6 +73,7 @@
         <button id="endSearch" aria-label="Clear filters and close search" title="Close search (Esc)" data-icon="close"></button>
       </div>
       <div id="list" aria-label="Download list"></div>
+      <button id="moreDownloads" class="secondary" hidden>Show more</button>
       <section id="empty" hidden>
         <div class="embers"><img src="assets/fire.svg" alt=""></div>
         <h2></h2><p></p>
@@ -117,9 +120,58 @@
       <footer><button class="dismiss secondary" type="button">Cancel</button><button class="primary" type="submit"><span id="submitIcon" data-icon="download"></span><span id="submitText">Start download</span></button></footer>
     </form>
   </dialog>
+  <dialog id="welcome" aria-labelledby="welcomeTitle">
+    <div class="welcomeView" aria-hidden="true">
+      <img src="assets/camp.png" alt="">
+      <span class="welcomeBrand"><img src="assets/fire.svg" alt="">Campfire</span>
+    </div>
+    <div class="welcomeBody">
+      <div class="welcomeTrail">
+        <span id="welcomeStep">Step 1 of 2</span>
+        <span class="steps" aria-hidden="true"></span>
+      </div>
+      <h2 id="welcomeTitle" tabindex="-1">Welcome to Campfire</h2>
+      <section id="welcomeFirst">
+        <p>Paste a link or drop a whole list. Each finished download earns a marshmallow to spend on campsite companions.</p>
+        <div class="directory"><label>Save downloads to</label>
+          <div class="path"><span data-icon="folder"></span><span class="folder"></span><button data-action="chooseFolder">Change</button></div>
+        </div>
+        <label class="welcomeOption" id="welcomeStartupRow">
+          <span>Start with Windows<small>Open in mini mode when you sign in.</small></span>
+          <input type="checkbox" id="welcomeStartup">
+        </label>
+      </section>
+      <section id="welcomeLast" hidden>
+        <p>Connect your browser to catch direct file downloads, or use Campfire on its own. You can change this later in Settings.</p>
+        <div class="connectRow">
+          <span data-icon="globe"></span>
+          <span>Browser downloads<small>Chrome and Microsoft Edge</small></span>
+          <button id="welcomeBrowser" aria-haspopup="dialog" aria-controls="browserSetup">Set up</button>
+        </div>
+        <label class="welcomeOption">
+          <span>Download notifications<small>Let Windows tell you when files are ready.</small></span>
+          <input type="checkbox" id="welcomeNotifications">
+        </label>
+      </section>
+      <footer>
+        <button id="welcomeSkip">Skip setup</button>
+        <button id="welcomeNext" autofocus class="primary">Next <span data-icon="arrow"></span></button>
+        <button id="welcomeBack" hidden>Back</button>
+        <button id="welcomeFinish" hidden class="primary"><span data-icon="check"></span>Get started</button>
+      </footer>
+    </div>
+  </dialog>
   <dialog id="preferences" aria-labelledby="prefTitle">
     <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
     <h2 id="prefTitle">Settings</h2>
+    <div id="appearance">
+      <span id="themeLabel">Theme</span>
+      <div class="segments" role="radiogroup" aria-labelledby="themeLabel">
+        <label><input type="radio" name="theme" value="light"><span><i data-icon="sun"></i> Light</span></label>
+        <label><input type="radio" name="theme" value="dark"><span><i data-icon="moon"></i> Dark</span></label>
+        <label><input type="radio" name="theme" value="system"><span><i data-icon="monitor"></i> System</span></label>
+      </div>
+    </div>
     <div class="desktop-only directory"><label>Download folder</label>
       <div class="path"><span data-icon="folder"></span><span class="folder"></span><button data-action="chooseFolder">Change</button></div>
     </div>
@@ -135,6 +187,7 @@
       <label for="organize" class="organizeRow"><span>Organize by file type<small>Save new files in subfolders such as Images or Archives.</small></span><input type="checkbox" id="organize"></label>
       <label id="trayRow" hidden><span>Close to system tray<small>Keep downloading in the background. Use the tray menu to quit.</small></span><input type="checkbox" id="traySetting"></label>
       <label id="startupRow" hidden><span>Start with Windows<small>Open in mini mode when you sign in</small></span><input type="checkbox" id="startupSetting"></label>
+      <label id="notificationRow"><span>Download notifications<small>Show an alert when downloads finish.</small></span><input type="checkbox" id="notificationsSetting"></label>
       <label>Campfire sounds <input type="checkbox" id="audioSetting"></label>
       <label>Reduce motion <input type="checkbox" id="motionSetting"></label>
       <label id="autoRow" hidden><span>Check for updates automatically<small>At launch and daily while open</small></span><input type="checkbox" id="automatic"></label>
@@ -198,15 +251,22 @@
   <dialog id="browserSetup" aria-labelledby="browserTitle">
     <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
     <h2 id="browserTitle">Browser downloads</h2>
-    <p class="hint">Already connected? Reload the unpacked extension after updating to get the new right-click action and site exceptions.</p>
+    <p class="hint">Campfire handles direct links. Downloads that need a sign-in stay in your browser.</p>
     <ol>
-      <li>Open <code>chrome://extensions</code> in Chrome or <code>edge://extensions</code> in Edge.</li>
-      <li>Turn on <strong>Developer mode</strong> and choose <strong>Load unpacked</strong>.</li>
-      <li>Select this folder from the installed Windows app.
+      <li>Copy the extension folder path.
         <div class="path"><span data-icon="folder"></span><span id="extensionPath"></span><button id="copyExtension">Copy path</button></div>
       </li>
-      <li>Open the Campfire extension and choose <strong>Check connection</strong>. You can switch capture off there anytime.</li>
+      <li>Open your browser’s extensions page.
+        <div class="browserButtons">
+          <button class="secondary" data-browser="chrome" title="Open chrome://extensions">Chrome <span data-icon="external"></span></button>
+          <button class="secondary" data-browser="edge" title="Open edge://extensions">Edge <span data-icon="external"></span></button>
+        </div>
+        <small>Or enter <code>chrome://extensions</code> or <code>edge://extensions</code> in the address bar.</small>
+      </li>
+      <li>Turn on <strong>Developer mode</strong>, choose <strong>Load unpacked</strong> and paste the copied path in the folder picker.</li>
+      <li>Open <strong>Campfire for Windows</strong> in the extension menu and select <strong>Check connection</strong>.</li>
     </ol>
+    <p class="hint">Already connected? Reload the extension after updating Campfire.</p>
     <footer><button class="secondary" data-action="openExtension">Open folder</button><button class="dismiss primary">Done</button></footer>
   </dialog>
   <dialog id="confirm" aria-labelledby="confirmTitle">

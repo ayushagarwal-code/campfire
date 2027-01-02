@@ -116,10 +116,20 @@ function actions(item, mini, desktop) {
 
 export const isActive = item => ['downloading','paused','queued','retrying'].includes(item.status)
 
+// Each IPC or preview event supplies a new immutable snapshot. Avoid reformatting
+// every old completion on each progress update or rebuilding its SVG and buttons.
+const painted = new WeakMap()
+const rowFields = ['id','status','name','received','total','speed','connections','resumable','startAt',
+  'organize','browser','queuePosition','retryCount','retryAt','error']
+
 function update(row, item, mini) {
+  const previous = painted.get(row)
+  if (previous && rowFields.every(key => previous[key] === item[key])) return
+  painted.set(row,item)
   const { id, status, name } = item
   const position = status === 'queued' && item.queuePosition > 1 ? 'later' : ''
-  if (row.dataset.status !== status || row.dataset.id !== id || row.dataset.position !== position) {
+  const rebuild = row.dataset.status !== status || row.dataset.id !== id || row.dataset.position !== position
+  if (rebuild) {
     row.dataset.position = position
     row.dataset.id = id
     row.dataset.status = status
@@ -134,7 +144,7 @@ function update(row, item, mini) {
   if (label.textContent !== name) {
     label.textContent = label.title = name
     row.setAttribute('aria-label', name)
-    if (!mini) row.querySelector('.fileArt').outerHTML = fileArt(name)
+    if (!mini && !rebuild) row.querySelector('.fileArt').outerHTML = fileArt(name)
   }
   const capabilities = row.querySelector('.transferInfo')
   const multiple = status === 'downloading' && item.connections > 1
@@ -163,34 +173,59 @@ function update(row, item, mini) {
   details(row.querySelector('.meta'), item, mini)
 }
 
+// Search and tab counts cover the full history. Only materialize the requested
+// rows, rather than creating thousands of elements when the window opens.
+const pageSize = 100
+let shown = pageSize, previousFilter, previousQuery, previousKind
+export function showMore() { shown += pageSize }
+
 export function renderList(items, filter, mini, featured, query, kind) {
   const compactBar = document.getElementById('compactBar')
   compactBar.hidden = !mini
   if (mini) {
     if (featured) update(compactBar, featured, true)
     else {
+      painted.delete(compactBar)
       compactBar.removeAttribute('data-id')
       compactBar.textContent = 'Ready for a download'
     }
     return
   }
   const needle = query.trim().normalize().toLocaleLowerCase()
-  const results = items.filter(i => (!kind || kindOf(i.name) === kind) &&
+  if (filter !== previousFilter || needle !== previousQuery || kind !== previousKind) {
+    previousFilter = filter
+    previousQuery = needle
+    previousKind = kind
+    shown = pageSize
+  }
+  const results = !kind && !needle ? items : items.filter(i => (!kind || kindOf(i.name) === kind) &&
     (!needle || i.name.normalize().toLocaleLowerCase().includes(needle)))
   const groups = {
     all: results, active: results.filter(isActive),
-    scheduled: results.filter(i => i.status === 'scheduled').sort((a,b) => a.startAt - b.startAt),
+    scheduled: results.filter(i => i.status === 'scheduled'),
     completed: results.filter(i => i.status === 'completed')
   }
   for (const tab of document.querySelectorAll('[data-tab]')) {
-    tab.setAttribute('aria-pressed', filter === tab.dataset.tab)
-    tab.querySelector('b').textContent = groups[tab.dataset.tab].length
+    const selected = filter === tab.dataset.tab
+    if (tab.ariaPressed !== String(selected)) tab.ariaPressed = String(selected)
+    const count = tab.querySelector('b')
+    const amount = String(groups[tab.dataset.tab].length)
+    if (count.textContent !== amount) count.textContent = amount
   }
   const searching = !!(needle || kind)
   document.getElementById('clear').hidden = searching || !groups.completed.length || !['all','completed'].includes(filter)
   document.getElementById('pauseAll').hidden = searching || !groups.active.some(i => i.status !== 'paused')
   document.getElementById('resumeAll').hidden = searching || !groups.active.some(i => i.status === 'paused')
-  const current = groups[filter]
+  const matches = groups[filter]
+  if (filter === 'scheduled') matches.sort((a,b) => a.startAt - b.startAt)
+  const current = matches.slice(0,shown)
+  const more = document.getElementById('moreDownloads')
+  const remaining = matches.length - shown
+  more.hidden = remaining <= 0
+  if (remaining > 0) {
+    const label = 'Show ' + Math.min(pageSize,remaining) + ' more (' + remaining + ' left)'
+    if (more.textContent !== label) more.textContent = label
+  }
   const list = document.getElementById('list')
   const empty = document.getElementById('empty')
   empty.hidden = current.length > 0

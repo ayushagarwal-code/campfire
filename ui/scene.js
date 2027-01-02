@@ -260,7 +260,12 @@ export function updateScene({ amount, idle, stopped, won, still, companion = 'no
   if (!idle && !stopped && !still && !resting && floor(amount * 4) > floor(progress * 4)) {
     tossedAt = performance.now()
   }
-  progress = Math.min(1, Math.max(0, amount || 0))
+  const next = Math.min(1, Math.max(0, amount || 0))
+  // In reduced-motion mode a static frame only needs repainting on a visible
+  // change. Weather and celebration timers still trigger their own draws.
+  if (still && reduced && !won && idle === resting && stopped === paused &&
+      companion === visitor && weather === weatherMode && floor(next * 100) === floor(progress * 100)) return
+  progress = next
   resting = idle
   paused = stopped
   visitor = companion

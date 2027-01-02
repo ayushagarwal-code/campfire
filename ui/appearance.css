@@ -1,0 +1,121 @@
+/* The campsite keeps its dusk colors in both themes. */
+.windows{color:#fff4e4}
+#app{position:relative;background:var(--bg)}
+#moreDownloads{display:flex;margin:18px auto 0}
+#storageWarning{
+  flex:none;padding:7px 18px;color:#ffe8ca;background:#542f24;border-bottom:1px solid #a25d3f;
+  font-weight:750;font-size:14px;text-align:center;overflow-wrap:anywhere
+}
+.mini #storageWarning{position:absolute;bottom:75px;width:100%;padding:4px 8px;font-size:12px}
+.mini #compactBar:empty{visibility:hidden}
+
+/* First run */
+#welcome,#browserSetup{width:min(492px,94vw);max-height:calc(100dvh - 24px)}
+#welcome{padding:0}
+.welcomeView{position:relative;background:#282044}
+.welcomeView>img{display:block;width:100%;height:clamp(92px,20vh,162px);object-fit:cover;object-position:center 90%;image-rendering:pixelated}
+.welcomeBrand{
+  display:flex;align-items:center;gap:6px;position:absolute;left:18px;top:15px;color:#fff6e3;font-size:21px;
+  font-weight:1000;text-shadow:0 2px 0 #2f1824,0 2px 12px #160a23;letter-spacing:-.6px
+}
+.welcomeBrand img{width:30px}
+.welcomeBody{padding:21px 26px 24px}
+.welcomeTrail,.welcomeOption,.connectRow,#appearance{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.welcomeTrail{font-size:13px;font-weight:850;color:var(--bright)}
+.steps{display:flex;gap:5px}
+.steps::before,.steps::after{content:"";width:25px;height:5px;background:var(--accent);border-radius:4px}
+#welcome:not(.secondStep) .steps::after,.secondStep .steps::before{background:var(--line)}
+#welcomeTitle{margin:6px 0;font-size:26px;outline:0}
+#welcome .directory,.connectRow{margin-top:18px}
+.welcomeOption,.connectRow,#appearance{font-size:15px;font-weight:800}
+.welcomeOption{border-top:1px solid var(--line);margin-top:16px;padding-top:16px;cursor:pointer}
+.welcomeOption input{flex:none}
+.welcomeOption small,.connectRow small,.browserButtons+small{display:block;color:var(--dim);font-size:13px;font-weight:600}
+.connectRow{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.connectRow .icon{color:var(--dim)}
+#welcomeBrowser{margin-left:auto;color:var(--accent);font-size:14px;padding:8px}
+#welcomeSkip,#welcomeBack{color:var(--dim);font-size:14px;margin-right:auto}
+#welcomeSkip:hover,#welcomeBack:hover,#welcomeBrowser:hover{color:var(--bright)}
+#welcomeNext .icon{width:17px}
+#browserTitle{padding-right:40px}
+.browserButtons{display:flex;align-items:center;gap:9px;margin:10px 0}
+.browserButtons button{font-size:14px;height:37px}
+.browserButtons .icon{width:15px;height:15px}
+#browserSetup small{overflow-wrap:anywhere}
+#browserSetup code{font-size:12px}
+#extensionPath{direction:ltr}
+
+#preferences{width:min(488px,94vw)}
+#appearance .segments{width:min(290px,70vw)}
+#appearance .segments span{display:flex;gap:6px;justify-content:center;align-items:center}
+#appearance .icon{width:16px;height:16px}
+.switches label:has(input:disabled),.welcomeOption:has(input:disabled){opacity:.7}
+@media(max-height:900px){
+  #preferences h2{margin-bottom:14px}
+  #preferences .switches{margin-block:7px}
+  #preferences .switches label{padding-block:6px}
+  #preferences .directory,#preferences footer,#browserRow{margin-top:12px}
+  #transferRow{padding:12px 0}
+}
+@media(max-height:710px){
+  .welcomeBody{padding-block:16px}
+  #welcome .directory,#welcome footer,.welcomeOption,.connectRow{margin-top:12px}
+  .welcomeOption{padding-top:12px}
+  #preferences .switches label{padding-block:4px}
+  #preferences h2,#appearance{margin-bottom:8px}
+  #preferences .directory,#preferences footer,#browserRow{margin-top:8px}
+  #transferRow{padding:8px 0}
+}
+@media(max-width:445px){
+  #appearance{flex-direction:column;align-items:start;gap:6px}
+  #appearance .segments{width:100%}
+  #appearance .icon,.connectRow>[data-icon]{display:none}
+  .welcomeBody{padding:16px}
+  #welcomeTitle{font-size:23px}
+  .browserButtons button{padding-inline:9px}
+  #browserSetup .path{padding-inline:9px}
+}
+
+:root[data-theme=light]{
+  color-scheme:light;--bg:#faf6ef;--surface:#fffefd;--line:#e2d8ce;--dim:#675a5e;
+  --accent:#a44112;--bright:#87340f;--green:#17684d;--warm:#ffab6d;--hover:#f4e8de;
+  --ink:#352634;color:var(--ink)
+}
+[data-theme=light] dialog{background:var(--surface);border-color:var(--line);box-shadow:0 20px 65px #35232b45}
+[data-theme=light] dialog::backdrop{background:rgb(44 27 33 / 45%)}
+[data-theme=light] :is(main,dialog,#link){scrollbar-color:#c0b5ae transparent}
+[data-theme=light] :is(.item,.path,.field,.speedField,.segments,.choice,#searchBar select,#link,#startAt,#statGrid>div){border-color:var(--line)}
+[data-theme=light] :is(.field,.speedField):focus-within,[data-theme=light] :is(#link,#startAt):focus{border-color:var(--accent)}
+[data-theme=light] .speedField:has([aria-invalid=true]),[data-theme=light] #add [aria-invalid=true]{border-color:#ae2630}
+[data-theme=light] :is(.path,nav b,.badgeRow>div){background:#f4eee8}
+[data-theme=light] :is(.paused .pct,.paused .meta span:first-child,.transferInfo,.preview-note){color:var(--dim)}
+[data-theme=light] #link::placeholder{color:#81747b}
+[data-theme=light] :is(.field input,#empty,.badgeRow.unlocked,#importLinks:hover,#add .path button:hover){color:var(--ink)}
+[data-theme=light] .primary{background:var(--warm)}
+[data-theme=light] .primary:hover{background:#ffbe86}
+[data-theme=light] :is(.secondary,.dismiss[data-icon],.buttons button:not(:last-child),#compactBar .buttons button){
+  background:#f8f3ee;color:var(--ink);border-color:var(--line)
+}
+[data-theme=light] :is(.secondary,.dismiss[data-icon],.buttons button:not(:last-child),#editLimits,#setupBrowser,.listTools button,#endSearch,#campTabs button,#weather button):hover,
+[data-theme=light] #find[aria-expanded=true]{color:var(--bright);background:var(--hover)}
+[data-theme=light] .buttons button:last-child:hover{background:#fce5df;color:#a42928}
+[data-theme=light] :is(#transferQuick.limited,.balance,nav button[aria-pressed=true] b,.badgeRow.unlocked>div){
+  color:var(--bright);background:#ffe4ce;border-color:#ebbe9b
+}
+[data-theme=light] :is(.error,.failure){color:#ad292d}
+[data-theme=light] :is(.queued .pct,.retrying .pct,.meta .waiting,#linkSummary.warning){color:#8d500a}
+[data-theme=light] :is(.scheduledTime,.scheduled .buttons [data-action=reschedule]){color:#674588}
+[data-theme=light] .scheduled .buttons [data-action=startNow]{color:var(--green)}
+[data-theme=light] .track{background:#eee5df}
+[data-theme=light] .paused .fill{background:#9f92ae}
+[data-theme=light] .success .icon{color:white}
+[data-theme=light] #overallRate:not([hidden])+#queueCount{border-color:var(--line)}
+[data-theme=light] input[type=checkbox]{background:#978c92}
+[data-theme=light] input[type=checkbox]:checked{background:var(--accent)}
+[data-theme=light] input[type=checkbox]::before{background:white}
+[data-theme=light] .segments input:hover+span{color:var(--ink);background:var(--hover)}
+[data-theme=light] .segments input:checked+span{color:var(--ink);background:var(--warm)}
+[data-theme=light] :is(#campTabs,#weather){background:var(--bg)}
+[data-theme=light] :is(#campTabs,#weather) button[aria-pressed=true]{background:#ffe4ce;color:var(--bright)}
+[data-theme=light] .visitor{--green:#88dbb5;--dim:#d8cfe4;color:#fff}
+[data-theme=light] #storageWarning{background:#ffe9cd;border-color:#ebb67a;color:#813e09}

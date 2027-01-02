@@ -4,7 +4,7 @@
 
 The Windows installer includes the browser extension. Load it once in each browser profile you use. Open the extension and choose **Check connection** to see which version of Campfire is listening on this PC. This may open the app in mini mode.
 
-**Upgrading from an earlier release?** After installing v0.5.0, open `chrome://extensions` or `edge://extensions`, find **Campfire for Windows** and use the reload button. If your browser asks, approve the new context menu permission. You should see **Direct file link** when you open the extension. If you previously loaded a different folder, load the folder shown under **Settings → Browser downloads → Set up** in the installed app.
+**Upgrading from an earlier release?** After installing v1.0.0, open `chrome://extensions` or `edge://extensions`, find **Campfire for Windows** and use the reload button. If your browser asks, approve the context menu permission. You should see **Direct file link** when you open the extension. If you previously loaded a different folder, load the folder shown under **Settings → Browser downloads → Set up** in the installed app.
 
 ## Choose how to send a file
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { recordFile, restoreCamp } = require('../ui/camp.mjs');
 const { normalizeLimits } = require('./limits.cjs');
@@ -17,21 +18,42 @@ async function loadHistory(file, defaultFolder, protection) {
       throw error;
     }
   }
+  return decodeHistory(data, defaultFolder, protection);
+}
+
+function decodeHistory(data, defaultFolder, protection, strict = false) {
   const browserResume = data?.browserResume === true && !!protection;
   const items = [];
   for (const entry of Array.isArray(data?.items) ? data.items : []) {
     if (!entry || typeof entry !== 'object') continue;
-    if (entry.browser && entry.status !== 'completed') {
-      if (!browserResume || typeof entry.encrypted !== 'string') continue;
-      try {
-        const { url, hint } = JSON.parse(protection.decryptString(Buffer.from(entry.encrypted, 'base64')));
-        items.push({ ...entry, url, hint, restoredBrowser: true });
-      } catch { /* Other Windows accounts cannot resume this browser transfer. */ }
-    } else items.push(entry);
+    if (entry.status === 'completed') {
+      items.push(entry);
+      continue;
+    }
+    if (typeof entry.encrypted !== 'string') {
+      if (!entry.browser) items.push(entry);
+      continue;
+    }
+    if (!protection) {
+      if (strict) throw new Error('Windows link protection is unavailable. Reopen Campfire under the original Windows account.');
+      continue;
+    }
+    if (entry.browser && !browserResume) continue;
+    try {
+      const { url, hint } = JSON.parse(protection.decryptString(Buffer.from(entry.encrypted, 'base64')));
+      if (typeof url !== 'string') throw new Error('Invalid saved download.');
+      const { encrypted, ...rest } = entry;
+      items.push({ ...rest, url, ...(entry.browser ? { hint, restoredBrowser:true } : {}) });
+    } catch {
+      if (strict) throw new Error('Windows could not unlock your saved links. The original profile has been preserved.');
+    }
   }
   return {
     camp: restoreCamp(data?.camp, data?.marshmallows, items), closeToTray: data?.closeToTray === true,
     limits: normalizeLimits(data?.limits), browserResume, organize: data?.organize === true,
+    theme: ['dark','light','system'].includes(data?.theme) ? data.theme : 'dark',
+    notifications: data?.notifications === true,
+    setupComplete: !!data && data.setupComplete !== false,
     automatic: data?.automatic !== false,
     folder: typeof data?.folder === 'string' && path.isAbsolute(data.folder) ? data.folder : defaultFolder,
     marshmallows: Number.isSafeInteger(data?.marshmallows) && data.marshmallows >= 0 ? data.marshmallows : 0,
@@ -64,7 +86,7 @@ function publicItem({ id, browser, name, received, speed, total, createdAt, comp
     status, error, connections, resumable, retryCount, retryAt, queuePosition, startAt, organize: organize === true };
 }
 
-async function saveHistory(file, { folder, marshmallows, items, automatic = true, limits, browserResume = false, organize = false, camp, closeToTray = false }, protection) {
+function encodeHistory({ theme = "dark", notifications = false, setupComplete = true, folder, marshmallows, items, automatic = true, limits, browserResume = false, organize = false, camp, closeToTray = false }, protection, seal = text => protection.encryptString(text).toString('base64')) {
   const remember = browserResume && !!protection;
   const records = [];
   for (const item of items) {
@@ -76,7 +98,9 @@ async function saveHistory(file, { folder, marshmallows, items, automatic = true
         // Never downgrade to plaintext when Windows protection isn't available.
         if (!remember || item.status === 'canceled') continue;
         const secret = JSON.stringify({ url: item.url, hint: item.hint });
-        record.encrypted = protection.encryptString(secret).toString('base64');
+        record.encrypted = seal(secret);
+      } else if (protection && item.url) {
+        record.encrypted = seal(JSON.stringify({ url: item.url }));
       } else record.url = item.url;
       record.directory = item.directory;
       if (item.status !== 'canceled') record.partial = item.partial;
@@ -85,10 +109,23 @@ async function saveHistory(file, { folder, marshmallows, items, automatic = true
     }
     records.push(record);
   }
-  const tmp = file + '.tmp';
-  const state = { folder, marshmallows, camp, closeToTray: closeToTray === true, automatic, organize: organize === true, limits: normalizeLimits(limits), browserResume: remember, items: records };
-  await fs.writeFile(tmp, JSON.stringify(state), { mode: 0o600, flush: true });
-  await fs.rename(tmp, file);
+  return { folder, marshmallows, camp, closeToTray: closeToTray === true, automatic, organize: organize === true,
+    theme, notifications, setupComplete, limits: normalizeLimits(limits), browserResume: remember, items: records };
 }
 
-module.exports = { loadHistory, updateHistory, publicItem, saveHistory };
+async function writeRecovery(file, encoded) {
+  const tmp = file + '.' + randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(tmp, JSON.stringify(encoded), { flag:'wx', mode:0o600, flush:true });
+    await fs.rename(tmp, file);
+  } catch (error) {
+    if (error.code !== 'EEXIST') await fs.rm(tmp, { force:true }).catch(() => console.warn('Could not remove temporary profile.'));
+    throw error;
+  }
+}
+
+async function saveHistory(file, state, protection) {
+  return writeRecovery(file, encodeHistory(state, protection));
+}
+
+module.exports = { loadHistory, updateHistory, publicItem, saveHistory, encodeHistory, decodeHistory, writeRecovery };

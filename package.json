@@ -1,6 +1,6 @@
 {
   "name": "campfire",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "private": true,
   "productName": "Campfire",
   "description": "A Windows download manager with a pixel-art campsite, mini mode and optional Chrome and Edge integration",
@@ -11,6 +11,8 @@
     "dev": "node scripts/preview.cjs",
     "dist:win": "node scripts/pack-windows.cjs",
     "postdist:win": "node scripts/pack-checksums.cjs",
+    "build:site": "node scripts/build-site.cjs",
+    "smoke:site": "node scripts/site-smoke.cjs",
     "smoke": "node scripts/smoke.cjs",
     "predist:win": "node scripts/build-bridge.cjs"
   },

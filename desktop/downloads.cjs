@@ -147,15 +147,12 @@ function browserOffer({ url: link, filename = '', total = -1, mime = '' } = {}) 
 
 function validateFile(response, offer) {
   const headers = response.headers;
-  const encoding = headers['content-encoding'];
   const length = headers['content-length'];
   const type = mediaType(headers['content-type']);
   const disposition = headers['content-disposition'] || '';
   const serverName = fileName(offer.url, disposition);
   const name = offer.name || serverName;
-  if (headers['www-authenticate'] || headers['content-range'] ||
-      (encoding && encoding.toLowerCase() !== 'identity') ||
-      (length !== undefined && (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)))) ||
+  if (headers['www-authenticate'] ||
       (offer.total > 0 && Number(length) !== offer.total)) throw decline();
 
   const attachment = /^attachment(?:\s*;|$)/i.test(disposition);
@@ -195,7 +192,19 @@ async function getResponse(url, job, redirects = 0) {
   const response = await request(url, job, job.controller.signal);
   job.lastProgress = performance.now();
   const code = response.statusCode;
-  if (code === 200) return { url, response };
+  if (code === 200) {
+    // The writer stores bytes verbatim. Neither a partial response nor a
+    // transport-encoded body can be published as the requested identity file.
+    const headers = response.headers;
+    const length = headers['content-length'];
+    if (headers['content-range'] !== undefined ||
+        (headers['content-encoding'] && !/^identity$/i.test(headers['content-encoding'])) ||
+        (length !== undefined && (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length))))) {
+      response.destroy();
+      throw job.offer ? decline() : new DownloadError('The server sent a partial or encoded file. Try the browser.');
+    }
+    return { url, response };
+  }
   response.destroy();
   const failure = job.offer ? decline() : new DownloadError(`The server returned HTTP ${code}.`);
   failure.statusCode = code;
@@ -518,6 +527,16 @@ function createManager({
     finally { clearInterval(meter); }
     item.speed = 0;
     item.connections = 0;
+    if (failure && job.suspended && !closing && pending.get(item) === job) {
+      // Resume may already have put this job back into the FIFO or even
+      // assigned it a slot. Reopen only after the previous writers exited.
+      job.controller = new AbortController();
+      job.source = null;
+      job.suspended = false;
+      job.running = active.has(job) ? track(run(job)) : null;
+      notify(true);
+      return;
+    }
     const canceled = item.status === 'canceled';
     if (failure && (canceled || !item.partial?.saved)) {
       await discard(item);
@@ -752,7 +771,13 @@ function createManager({
     clearTimeout(job.timer);
     active.delete(job);
     queue.delete(job);
-    if (job.running && !job.gate) job.gate = Promise.withResolvers();
+    if (job.running && item.partial?.saved) {
+      // Checkpointed streams can release their sockets, disk handle and speed
+      // budget. Keep a non-resumable response open for the same-GET resume.
+      job.suspended = true;
+      job.controller.abort();
+      wake(job);
+    } else if (job.running && !job.gate) job.gate = Promise.withResolvers();
     item.status = 'paused';
     item.pauseOrder = ++pauseOrder;
     item.retryAt = undefined;
@@ -795,6 +820,9 @@ function createManager({
     pending.delete(item);
     if (!preserve) {
       item.status = 'canceled';
+      item.received = 0;
+      item.resumable = false;
+      item.connections = 0;
       delete item.startAt;
       delete item.pauseOrder;
     } else if (!['paused','scheduled'].includes(item.status)) item.status = 'queued';

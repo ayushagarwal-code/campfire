@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { shouldRetry } = require('./limits.cjs');
 
 const parallelThreshold = 4 * 1024 * 1024;
 const sha = () => createHash('sha256');
@@ -139,6 +140,13 @@ async function batch(parts, source, key, options, last, report) {
       runs.push((async () => {
         const response = await request(part.next, part.end - 1, key.validator, combined);
         streams.set(part, { response });
+        // Temporary overload is not evidence that byte ranges are unsupported.
+        // Preserve the checkpoint and use the same backoff as the initial GET.
+        if (shouldRetry(response)) {
+          throw Object.assign(new Error('Range request failed.'), {
+            statusCode: response.statusCode, retryAfter: response.headers['retry-after']
+          });
+        }
         if (!matchesRange(response, source.response, part, key)) throw new UnsupportedRange();
       })());
     }

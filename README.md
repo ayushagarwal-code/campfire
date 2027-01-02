@@ -4,9 +4,15 @@
 
 Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link into the app. A pixel-art fire grows as the download progresses. When the file lands, the raccoon toasts a marshmallow for your collection.
 
-[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 44-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.5.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
+[**Try the live demo**](https://campfire-downloads.idealbeech513.chatgpt.site) · [**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the demo](https://github.com/ayushagarwal-code/campfire/releases/download/v1.0.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
 
 ![Campfire showing the download list beneath a lakeside campsite at sunset](docs/campfire.png)
+
+## New in 1.0
+
+On your first launch, choose where to save files, decide whether Campfire should start with Windows and connect a browser if you like. Open **Settings → Theme** to pick Light, Dark or System. Turn on **Download notifications** for a grouped alert when files finish. Alerts leave filenames and links off the lock screen.
+
+**Upgrading from 0.5?** Your existing profile imports automatically. Campfire keeps your history, scheduled jobs, settings, weather, companions and marshmallows. SQLite now saves downloads and rewards together. Campfire also keeps a local recovery copy. If the database is damaged and recovery succeeds, review your paused jobs before resuming them.
 
 ## What you can do
 
@@ -27,7 +33,7 @@ Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link
 
 > **Windows signing notice**
 >
-> Releases through v0.5.0 lack a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
+> Campfire v1.0.0 lacks a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
 
 ## Plan and organize downloads
 
@@ -71,7 +77,7 @@ The extension comes with **Campfire v0.2.0 and later**. Enable it once in each b
 
 ![Campfire’s browser setup dialog showing where to copy the extension folder path](docs/browser-setup.png)
 
-**Already using the extension?** After updating to v0.5.0, reload **Campfire for Windows** at `chrome://extensions` or `edge://extensions`. Allow the context menu permission if prompted.
+**Already using the extension?** After updating to v1.0.0, reload **Campfire for Windows** at `chrome://extensions` or `edge://extensions`. Allow the context menu permission if prompted.
 
 Right-click a file link and choose **Download with Campfire**, or paste a **Direct file link** into the extension. Both work with automatic capture off. Under **Skip automatic capture**, list download domains that should stay in the browser, one per line.
 
@@ -107,6 +113,9 @@ Use Node.js 24 and npm. Windows packaging also requires Go 1.26 or later. Run `n
 | --- | --- |
 | `npm test` | Run transfer, persistence, startup and update tests |
 | `npm run smoke` | Exercise the desktop app with a local HTTP server and an isolated profile |
+| `node scripts/launch-smoke.cjs` | Verify new preferences and relaunch with an isolated profile |
+| `node scripts/productivity-smoke.cjs` | Test schedules, the queue, file sorting and campsite rewards |
+| `npm run build:site` then `npm run smoke:site` | Build the static site and check its local interactive demo |
 | `go test -C native ./...` | Check the native messaging helper |
 | `node native/smoke.cjs` | Exercise the compiled Windows helper and local named pipe after building |
 | `node scripts/browser-smoke.cjs` | Test an installed copy on a clean Windows test account with Chrome for Testing. Set `INSTALLED_APP` to the path of Campfire.exe and run `npx playwright-core install chromium --no-shell` first |

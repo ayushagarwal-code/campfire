@@ -57,7 +57,7 @@ test('history retains the destination and retry links while redacting completed 
 test('launching with no history or damaged history falls back to an empty state', async t => {
   const { folder, file } = await fixture(t);
   const initial = { folder, marshmallows: 0, automatic: true, items: [], browserResume:false, organize:false,
-    closeToTray:false,
+    closeToTray:false, setupComplete:false, theme:'dark', notifications:false,
     camp:{owned:[],companion:'none',weather:'clear', stats:{files:0,bytes:0,largest:0,browser:0,retried:0,organized:0}},
     limits:{ concurrent:3, connections:4, speed:0, retries:3 } };
   assert.deepEqual(await loadHistory(file, folder), initial);
@@ -67,5 +67,5 @@ test('launching with no history or damaged history falls back to an empty state'
   assert.match(backup, /^campfire\.json\.invalid-/);
   assert.equal(await fs.readFile(path.join(folder, backup), 'utf8'), '{');
   await fs.writeFile(file, JSON.stringify({ folder: '../relative', marshmallows: -1, items: 'bad' }));
-  assert.deepEqual(await loadHistory(file, folder), initial);
+  assert.deepEqual(await loadHistory(file, folder), {...initial,setupComplete:true});
 });

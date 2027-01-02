@@ -9,7 +9,7 @@ function sample(id, name, size, percent, status, rate) {
 }
 export function createPreview() {
   const state = {
-    mini:false, marshmallows:12, organize:false,
+    mini:false, marshmallows:12, organize:false, theme:'dark', notifications:false,
     limits:{ concurrent:3, connections:4, speed:0, retries:3 },
     items:[
       sample('1', 'Forest textures.zip', 2400, 47, 'downloading', 6.2 * MB),
@@ -106,6 +106,8 @@ export function createPreview() {
         case 'mini': state.mini = !state.mini; break
         case 'limits': state.limits = value; break
         case 'organize': state.organize = value; break
+        case 'theme': state.theme = value; break
+        case 'notifications': state.notifications = value; break
         case 'unlock': case 'weather': case 'companion': changeCamp(state, action, value); break
         case 'inspect': return {duplicates:value.length - available(value, false).size}
         case 'add': batch = add({links:[value]}); break

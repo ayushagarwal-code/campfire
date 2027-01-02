@@ -69,7 +69,8 @@ async function openPart(item) {
 
 async function checkPart(item) {
   const name = location(item);
-  if (!name || !matches(await fs.lstat(name, { bigint: true }), item.partial)) {
+  const stat = name && await fs.lstat(name, { bigint: true });
+  if (!stat || !matches(stat, item.partial) || stat.size !== BigInt(item.received)) {
     throw new Error('Temporary file replaced.');
   }
   return name;

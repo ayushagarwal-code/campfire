@@ -1,6 +1,6 @@
 # Campfire privacy
 
-This page describes the Campfire v0.5.0 desktop app and its bundled Chrome and Edge extension.
+This page describes the Campfire v1.0.0 desktop app and its bundled Chrome and Edge extension.
 
 ## Downloads
 
@@ -13,9 +13,10 @@ Campfire reads imported text files locally and checks duplicates on your PC. Sch
 ## What stays on your PC
 
 - **Files** stay in your chosen download folder. Removing a completed entry from the app leaves the file on disk. Unfinished downloads can leave temporary `.campfire-*.part` files here. Their contents are not encrypted by Campfire.
-- **History and preferences** live in `%APPDATA%\Campfire`. The file `campfire.json` stores your folder, sorting, tray and update preferences, completed paths, scheduled times and download details. Links added in the desktop app, including imported and scheduled links, remain in plain text until the download completes or you remove its entry. They may contain access tokens. For resumable files, the history also stores file identifiers, byte offsets and checksums. Sound and motion choices use the app's local storage.
+- **History and preferences** live in `%APPDATA%\Campfire`. The local SQLite database `campfire.sqlite` and its recovery copy `campfire.json` store your folder, sorting, tray and update preferences, completed paths, scheduled times and download details. Campfire uses Windows protection for links added in the desktop app, including imported and scheduled links, when available. When protection is unavailable, manual links can be stored in plain text. Links may contain access tokens. Earlier backups may also contain plain text. Treat the profile folder as private. For resumable files, the history also stores file identifiers, byte offsets and checksums. Sound and motion choices use the app's local storage.
+- **Download alerts** are optional. The desktop app sends Windows a count and a prompt to open Campfire. The alert omits filenames, paths and links.
 - **Your campsite** stores your marshmallow balance, unlocked companions, selected weather and aggregate download statistics in the same profile. Achievements use these local totals. Clearing the download list retains these records. Weather changes use the local clock and require no location access or weather service.
-- **Backups** include `campfire.json.before-update`, copied before an in-app update. Treat this file as private too. A backup may contain earlier history after you clear the current list.
+- **Backups** include `campfire.json.before-update`, copied before an in-app update. If Campfire detects database corruption it can preserve the damaged database under a dated name and recover from the last readable copy. Treat these files as private too. A backup may contain earlier history after you clear the current list.
 - **Browser settings** include the capture switch and any excluded download domains, stored in the browser profile. The extension keeps no list of sent links. Your browser maintains its own download history, which may include canceled entries after handoff.
 
 ## Updates and controls

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, screen, shell, clipboard, powerMonitor, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, screen, shell, clipboard, powerMonitor, safeStorage, Notification } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -14,7 +14,9 @@ const { createTray } = require('./tray.cjs');
 const { destinationFor } = require('./folders.cjs');
 const { createUpdater, cleanupStale } = require('./updates.cjs');
 const { loginPreference, appId, argument } = require('./startup.cjs');
-const { loadHistory, updateHistory, publicItem, saveHistory } = require('./history.cjs');
+const { openProfile } = require('./services/profile.cjs');
+const { completionAlerts, openBrowser } = require('./services/integration.cjs');
+const { updateHistory, publicItem } = require('./history.cjs');
 
 const pageURL = pathToFileURL(path.join(__dirname, '../ui/index.html')).href;
 const fromBrowser = '--browser-download';
@@ -67,14 +69,19 @@ async function ensureFolder(folder) {
 async function start() {
   const file = path.join(app.getPath('userData'), 'campfire.json');
   const protection = process.platform === 'win32' && safeStorage.isEncryptionAvailable() ? safeStorage : null;
-  const history = await loadHistory(file, defaultFolder(), protection);
+  let storageWarning = '', reportWarning;
+  const profile = await openProfile(app.getPath('userData'), defaultFolder(), protection, message => {
+    storageWarning = message;
+    reportWarning?.();
+  });
+  const { history } = profile;
   const login = loginPreference(app);
   let startup = login.read();
   const win = createWindow();
   let restore = null;
   let closing = false;
   let installing = false;
-  let lastWrite = Promise.resolve();
+  let lastWrite = Promise.resolve(), pendingWrite = false;
   const windowsBuild = app.isPackaged && process.platform === 'win32';
   const directory = path.join(app.getPath('userData'), 'updates');
   const extension = path.join(process.resourcesPath, 'extension');
@@ -84,15 +91,48 @@ async function start() {
   const updater = createUpdater({ currentVersion: app.getVersion(), directory, onChange: notify });
   const hasActive = () => history.items.some(item => ['downloading', 'paused', 'queued', 'retrying'].includes(item.status));
 
-  // Serialize writes so an older snapshot cannot overwrite a newer one.
+  const alerts = completionAlerts(Notification, show);
+  let progressTimer;
+  reportWarning = notify;
+  win.once('closed', () => {
+    clearTimeout(progressTimer);
+    alerts.clear();
+    profile.close();
+  });
+
+  function save(state) {
+    try {
+      profile.commit(state);
+    } catch {
+      storageWarning = 'Changes could not be saved. Check your disk space and reopen Campfire.';
+      notify();
+      throw new Error(storageWarning);
+    }
+  }
+
+  // Changes to preferences and shop purchases take effect only after COMMIT.
+  function configure(changes) {
+    save({ ...history, ...changes });
+    Object.assign(history, changes);
+    notify();
+  }
+
   function persist() {
-    lastWrite = lastWrite.catch(() => {}).then(() => saveHistory(file, history, protection));
+    // Batch synchronous queue transitions into a single atomic checkpoint.
+    if (pendingWrite) return lastWrite;
+    pendingWrite = true;
+    lastWrite = Promise.resolve().then(() => {
+      pendingWrite = false;
+      save(history);
+    });
     lastWrite.catch(error => console.warn('Could not save Campfire history.', error.code));
     return lastWrite;
   }
 
   function snapshot() {
     return {
+      theme: history.theme, notifications: history.notifications, storageWarning,
+      onboarding: windowsBuild && !history.setupComplete && !restore,
       items: history.items.map(publicItem), limits: history.limits, browserResume: history.browserResume,
       camp: history.camp, trayAvailable: !!tray, closeToTray: !!tray && history.closeToTray,
       folder: history.folder, organize: history.organize, marshmallows: history.marshmallows,
@@ -103,6 +143,8 @@ async function start() {
   }
 
   function notify() {
+    clearTimeout(progressTimer);
+    progressTimer = null;
     if (win.isDestroyed()) return;
     tray?.update({ items: history.items, mini: !!restore, visible: win.isVisible() });
     win.webContents.send('campfire:change', snapshot());
@@ -113,8 +155,12 @@ async function start() {
     canStartScheduled: () => !installing,
     initialItems: history.items, limits: history.limits, checkDirectory: ensureFolder,
     onChange(items, dirty) {
-      if (updateHistory(history, items) || dirty) persist();
-      notify();
+      const before = history.marshmallows;
+      const changed = updateHistory(history, items);
+      if (changed || dirty) persist();
+      if (history.notifications && !closing) alerts.add(history.marshmallows - before);
+      if (changed) notify();
+      else if (!progressTimer) progressTimer = setTimeout(notify, 100);
     }
   });
   history.items = manager.list();
@@ -125,6 +171,7 @@ async function start() {
     closing = installing = true;
     try {
       await persist();
+      await profile.flush();
       await fs.copyFile(file, file + '.before-update');
       win.webContents.session.flushStorageData();
       const installer = await updater.verifiedInstaller();
@@ -240,6 +287,7 @@ async function start() {
     try {
       await manager.shutdown({ preserve: true, rememberBrowser: history.browserResume });
       await persist();
+      await profile.flush();
     } catch {
       dialog.showErrorBox('Campfire', 'Could not finish saving your download history.');
     }
@@ -255,6 +303,22 @@ async function start() {
     const previousWrite = lastWrite;
     switch (action) {
       case 'get': break;
+      case 'finishOnboarding':
+        configure({setupComplete:true});
+        break;
+      case 'theme':
+        if (!['dark','light','system'].includes(value)) throw new Error('Invalid appearance.');
+        configure({theme:value});
+        break;
+      case 'notifications':
+        if (typeof value !== 'boolean') throw new Error('Invalid notification preference.');
+        configure({notifications:value});
+        if (!value) alerts.clear();
+        break;
+      case 'openBrowser':
+        if (!windowsBuild) throw new Error('Install Campfire on Windows to connect your browser.');
+        await openBrowser(value);
+        break;
       case 'copyExtension':
         if (!windowsBuild) throw new Error('Install Campfire on Windows to connect your browser.');
         await fs.access(path.join(extension, 'manifest.json'));
@@ -275,16 +339,13 @@ async function start() {
         if (typeof remember !== 'boolean' || (remember && (!windowsBuild || !protection))) {
           throw new Error('Windows protection for browser links is unavailable.');
         }
-        history.limits = settings;
-        history.browserResume = remember;
+        configure({limits:settings, browserResume:remember});
         manager.setLimits(settings);
         break;
       }
       case 'automatic':
         if (typeof value !== 'boolean' || !windowsBuild) throw new Error('Invalid update preference.');
-        history.automatic = value;
-        persist();
-        notify();
+        configure({automatic:value});
         break;
       case 'startup':
         login.write(value);
@@ -296,20 +357,17 @@ async function start() {
         break;
       case 'closeToTray':
         if (!tray || typeof value !== 'boolean') throw new Error('The system tray is unavailable.');
-        history.closeToTray = value;
-        persist();
-        notify();
+        configure({closeToTray:value});
         break;
-      case 'companion': case 'weather': case 'unlock':
-        changeCamp(history, action, value);
-        persist();
-        notify();
+      case 'companion': case 'weather': case 'unlock': {
+        const next = {camp: structuredClone(history.camp), marshmallows: history.marshmallows};
+        changeCamp(next, action, value);
+        configure(next);
         break;
+      }
       case 'organize':
         if (typeof value !== 'boolean') throw new Error('Invalid folder preference.');
-        history.organize = value;
-        persist();
-        notify();
+        configure({organize:value});
         break;
       case 'inspect': return manager.inspect(value);
       case 'addBatch': {
@@ -348,9 +406,7 @@ async function start() {
         });
         if (!canceled && filePaths.length) {
           await ensureFolder(filePaths[0]);
-          history.folder = filePaths[0];
-          persist();
-          notify();
+          if (!closing) configure({folder:filePaths[0]});
         }
         break;
       }

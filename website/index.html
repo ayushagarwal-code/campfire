@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#110e22">
+  <meta name="description" content="Campfire is a Windows download manager with a living pixel-art campsite. Queue links, set speed limits and resume supported files. Try a local demo in your browser.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Campfire · A cozy download manager for Windows</title>
+  <link rel="icon" href="./demo/assets/fire.svg">
+  <link rel="preload" as="font" href="./demo/assets/nunito.woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" type="module"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="win" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.7c0-1.5 1.6-2.3 2.9-1.6l12.2 7.3c1.2.7 1.2 2.5 0 3.2L8.9 20.9A1.9 1.9 0 016 19.3Z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 6v12m8-12v12"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14.3A9.2 9.2 0 0 1 9.7 3.2a9 9 0 1 0 11.1 11.1Z"/></symbol>
+    <symbol id="snow" viewBox="0 0 24 24"><path d="M12 2v20M3.4 7l17.2 10M3.4 17 20.6 7M9 4l3 2 3-2M9 20l3-2 3 2M4 11l2.8-2L6 5.5M20 11l-2.8-2 .8-3.5M4 13l2.8 2L6 18.5M20 13l-2.8 2 .8 3.5"/></symbol>
+    <symbol id="rain" viewBox="0 0 24 24"><path d="M6 15a4 4 0 0 1-.4-8 6 6 0 0 1 11.6 1A3.6 3.6 0 0 1 18 15M10 14l-2 5m6-5-2 7m5-4-1 3"/></symbol>
+    <symbol id="stars" viewBox="0 0 24 24"><path d="M10 5c0 5 2 7 7 7-5 0-7 2-7 7 0-5-2-7-7-7 5 0 7-2 7-7Zm8-3v5m-2.5-2.5h5M19 16v5m-2.5-2.5h5"/></symbol>
+  </svg>
+  <div class="night">
+    <canvas aria-hidden="true" id="starscape"></canvas>
+    <header class="wrap">
+      <a href="#top" class="brand"><img src="./demo/assets/fire.svg" width="38" height="38" alt="">Campfire</a>
+      <nav aria-label="Main"><a href="#features">Features</a><a href="#browser">Browser setup</a><a href="#faq">FAQ</a></nav>
+      <a class="github" href="{{repo}}">GitHub <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="intro wrap">
+          <h1 id="hero-title">Powerful downloads.<br><em>Cozy vibes.</em></h1>
+          <p>A download manager for Windows that brings a little pixel-art campsite to life as your files arrive.</p>
+          <div class="actions">
+            <a class="primary" href="{{installer}}"><svg aria-hidden="true"><use href="#win"/></svg>Download for Windows</a>
+            <a class="secondary" href="./demo/index.html" id="try"><svg aria-hidden="true"><use href="#play"/></svg>Try live demo</a>
+          </div>
+          <a class="version" href="{{repo}}/releases/latest">v{{version}} <span>·</span> Windows x64 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="scene" role="img" aria-label="A pixel-art raccoon toasting a marshmallow beside a fox at a lakeside campsite.">
+          <img width="2172" height="724" fetchpriority="high" alt="" src="./demo/assets/camp.png">
+          <canvas id="lights" width="543" height="181" aria-hidden="true"></canvas>
+        </div>
+        <div class="controls wrap" hidden>
+          <div role="group" aria-label="Campsite weather">
+            <button title="Clear sky" aria-label="Clear sky" data-sky="clear" aria-pressed="true"><svg aria-hidden="true"><use href="#moon"/></svg></button>
+            <button title="Fireflies" aria-label="Fireflies" data-sky="fireflies" aria-pressed="false"><svg aria-hidden="true"><use href="#stars"/></svg></button>
+            <button title="Rain" aria-label="Rain" data-sky="rain" aria-pressed="false"><svg aria-hidden="true"><use href="#rain"/></svg></button>
+            <button title="Snow" aria-label="Snow" data-sky="snow" aria-pressed="false"><svg aria-hidden="true"><use href="#snow"/></svg></button>
+          </div>
+          <button id="motion" title="Pause animation" aria-label="Pause animation"><svg aria-hidden="true"><use href="#pause"/></svg></button>
+        </div>
+      </section>
+      <section class="features wrap" id="features">
+        <h2>From the first byte to the last.</h2>
+        <div class="columns">
+          <article>
+            <canvas aria-hidden="true" data-friend="frog" width="64" height="60"></canvas>
+            <h3>Plan a batch</h3>
+            <p>Paste up to 100 links or import a text file. Set a start time, move a file to the front, and sort finished downloads into folders by type.</p>
+          </article>
+          <article>
+            <canvas aria-hidden="true" data-friend="owl" width="64" height="60"></canvas>
+            <h3>Keep your place</h3>
+            <p>Set a shared speed limit or use up to eight connections on supported files. Come back after a restart and resume where the server allows.</p>
+          </article>
+          <article>
+            <canvas aria-hidden="true" data-friend="bunny" width="64" height="60"></canvas>
+            <h3>Make camp yours</h3>
+            <p>Earn a marshmallow with every finished file. Spend them on four companions, pick your weather, and pin the campsite in mini mode.</p>
+          </article>
+        </div>
+      </section>
+      <section class="browser wrap" id="browser">
+        <div class="copy">
+          <h2>From your browser<br>to the campfire.</h2>
+          <p>The Windows installer includes an optional extension for Chrome and Edge. Set it up once in each browser to send direct downloads to Campfire.</p>
+          <a class="link" href="{{repo}}/blob/main/docs/browser-extension.md">Extension guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <ol>
+          <li>In Campfire, open <strong>Settings → Browser downloads → Set up</strong> and choose <strong>Copy path</strong>.</li>
+          <li>Go to <code>chrome://extensions</code> or <code>edge://extensions</code> and enable <strong>Developer mode</strong>.</li>
+          <li>Choose <strong>Load unpacked</strong>, select the copied folder, then use <strong>Check connection</strong> in the extension.</li>
+        </ol>
+      </section>
+      <section class="faq wrap" id="faq">
+        <h2>Good to know</h2>
+        <div>
+          <details>
+            <summary>Does the demo download real files?</summary>
+            <p>The browser demo simulates transfers on your device. Pasted links stay in the demo and are never requested. Use the <a href="{{installer}}">Windows x64 installer</a> to download real files.</p>
+          </details>
+          <details>
+            <summary>Which downloads stay in my browser?</summary>
+            <p>Downloads that require a browser sign-in, scripts, installers and unsupported links stay with your browser. You can exclude websites or switch off automatic capture and right-click a file link to send it manually.</p>
+          </details>
+          <details>
+            <summary>Can I install the extension from a browser store?</summary>
+            <p>There are no official store listings yet. The bundled extension uses the <a href="#browser">one-time setup</a> above. The desktop app works on its own with pasted links.</p>
+          </details>
+          <details>
+            <summary>How do I check the Windows download?</summary>
+            <p>Campfire verifies in-app updates with its own signing key. The installer has no trusted Windows publisher certificate, so SmartScreen may show an unknown publisher warning. Compare the SHA-256 hash of your installer with <a href="{{repo}}/releases/latest/download/SHA256SUMS.txt">the published checksums</a>.</p>
+          </details>
+          <details>
+            <summary>How do I update an existing installation?</summary>
+            <p>Open <strong>Settings → Check for updates</strong>. Download the release, finish or cancel active transfers, then choose <strong>Restart and update</strong>. Reload the unpacked extension in each browser after updating.</p>
+          </details>
+          <details>
+            <summary>Where does my download history go?</summary>
+            <p>History, settings and rewards stay in your Windows profile. Campfire checks GitHub for updates. See the <a href="{{repo}}/blob/main/PRIVACY.md">privacy guide</a> for details about saved links and backups.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a class="brand" href="#top"><img src="./demo/assets/fire.svg" width="32" height="32" alt="">Campfire</a>
+      <nav aria-label="More links"><a href="{{repo}}/releases/latest">Releases</a><a href="{{repo}}#readme">Docs</a><a href="{{repo}}/blob/main/PRIVACY.md">Privacy</a><a href="{{repo}}/issues">Support</a></nav>
+    </footer>
+  </div>
+  <dialog aria-labelledby="demo-title">
+    <header>
+      <strong id="demo-title">Live demo</strong><span>Simulated downloads</span>
+      <a href="./demo/index.html" aria-label="Open demo in a new tab" title="Open demo in a new tab" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <button id="dismiss" aria-label="Close demo" title="Close demo"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </header>
+    <iframe title="Interactive Campfire demo"></iframe>
+  </dialog>
+</body>
+</html>
