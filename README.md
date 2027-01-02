@@ -4,18 +4,16 @@
 
 Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link into the app. A pixel-art fire grows as the download progresses. When the file lands, the raccoon toasts a marshmallow for your collection.
 
-[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 32-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.3.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
+[**Download for Windows x64**](https://github.com/ayushagarwal-code/campfire/releases/latest/download/Campfire-Setup-x64.exe) · [Watch the 44-second demo](https://github.com/ayushagarwal-code/campfire/releases/download/v0.5.0/Campfire-demo.mp4) · [Connect your browser](#connect-chrome-or-microsoft-edge) · [Release notes](https://github.com/ayushagarwal-code/campfire/releases/latest)
 
 ![Campfire showing the download list beneath a lakeside campsite at sunset](docs/campfire.png)
 
 ## What you can do
 
-- **Keep working in mini mode.** Pin the campsite above other windows and check progress, speed and time remaining at a glance.
-- **Queue a batch.** Set a shared speed limit and let Campfire retry temporary failures. [Transfer settings](#tune-your-downloads) also let you use up to eight connections for a large file.
-- **Take a break.** Choose **Save and quit** to keep your queue and resume supported downloads when you reopen Campfire.
-- **Find your files.** Jump to a finished file in Explorer. If a name is already taken, Campfire adds a number to preserve the original file.
-- **Make the campsite yours.** Switch on crackling fire sounds, reduce motion or keep the scene quiet. Each completed file adds one marshmallow. Clearing the list keeps your files and rewards.
-- **Pick up at sign-in.** The installer starts Campfire in mini mode when you sign in to Windows. Switch off **Settings → Start with Windows** whenever you like.
+- **Plan a batch.** Paste a list, import a text file or [schedule downloads](#plan-and-organize-downloads) for later. Move a queued file to the front or pause and resume the whole queue.
+- **Control bandwidth.** [Transfer settings](#tune-your-downloads) let you set a shared speed limit, retry temporary failures and use up to eight connections for a large file.
+- **Keep working.** Pin the campsite above other windows in mini mode or hide it in the Windows system tray. The installer starts Campfire in mini mode at sign-in. You can switch off **Settings → Start with Windows**.
+- **Make the campsite yours.** Spend earned marshmallows on [companions](#customize-your-campsite), pick the weather, switch on crackling fire sounds or reduce motion.
 
 ## Get started
 
@@ -29,7 +27,23 @@ Connect Chrome or Edge to send direct downloads to Campfire, or drop a file link
 
 > **Windows signing notice**
 >
-> Releases through v0.3.0 lack a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
+> Releases through v0.5.0 lack a Windows publisher certificate. SmartScreen may show an unknown publisher warning. Compare the SHA-256 value from `Get-FileHash .\Campfire-Setup-x64.exe -Algorithm SHA256` in PowerShell with the [published checksums](https://github.com/ayushagarwal-code/campfire/releases/latest/download/SHA256SUMS.txt).
+
+## Plan and organize downloads
+
+**Add links.** Press **Ctrl+N** and paste up to 100 direct links, one per line, or choose **Import .txt**. Repeated links within a batch count once. Campfire skips links already active or scheduled unless you select **Include links already in progress**. Existing files keep their names. Campfire numbers new copies to avoid overwriting them.
+
+**Start later.** Turn on **Schedule for later** and choose a local date and time up to 365 days ahead. Use the **Scheduled** tab to edit a time, start early or cancel. Scheduled files join the queue when due. If Campfire is closed or the PC is asleep, missed jobs join when the app reopens or the PC wakes.
+
+**Run in the background.** Choose **Hide to system tray** to keep downloading. Enable **Settings → Close to system tray** to make the close button do this every time. This is off by default. Right-click the tray icon for queue controls or **Quit Campfire**. Choose **Save and quit** when prompted to keep supported transfers.
+
+**Find files.** Press **Ctrl+F** to search filenames and filter by file type. Open a finished file’s folder in Explorer from its row. To sort new files into subfolders such as Documents, Images or Archives, enable **Settings → Organize by file type**. This is off by default and leaves existing files in place.
+
+## Customize your campsite
+
+Click the marshmallow counter to open **Your campsite**. Each finished download earns one marshmallow. Use the **Shop** to unlock Pip the frog, Clover the rabbit, Maple the owl or Ember the fox. Invite any unlocked companion back for free. The sky starts clear. Pick fireflies, rain or snow, or select **Changing** to cycle through the four scenes every four minutes.
+
+**Achievements** tracks eight milestones. **Statistics** shows completed files, total bytes, the largest file, browser downloads and successful retries. Clearing the list keeps your files, totals and rewards. When upgrading, Campfire keeps your marshmallow balance and can count earlier file sizes only for downloads still in your history.
 
 ## Tune your downloads
 
@@ -57,7 +71,11 @@ The extension comes with **Campfire v0.2.0 and later**. Enable it once in each b
 
 ![Campfire’s browser setup dialog showing where to copy the extension folder path](docs/browser-setup.png)
 
-**To turn it off**, open the extension and switch off **Capture downloads**. To disconnect permanently, remove the extension from that browser. Managed browsers may require administrator approval for unpacked extensions.
+**Already using the extension?** After updating to v0.5.0, reload **Campfire for Windows** at `chrome://extensions` or `edge://extensions`. Allow the context menu permission if prompted.
+
+Right-click a file link and choose **Download with Campfire**, or paste a **Direct file link** into the extension. Both work with automatic capture off. Under **Skip automatic capture**, list download domains that should stay in the browser, one per line.
+
+**To turn off automatic capture**, open the extension and switch off **Capture downloads**. To disconnect permanently, remove the extension from that browser. Managed browsers may require administrator approval for unpacked extensions.
 
 ### Which files go where?
 
@@ -93,6 +111,7 @@ Use Node.js 24 and npm. Windows packaging also requires Go 1.26 or later. Run `n
 | `node native/smoke.cjs` | Exercise the compiled Windows helper and local named pipe after building |
 | `node scripts/browser-smoke.cjs` | Test an installed copy on a clean Windows test account with Chrome for Testing. Set `INSTALLED_APP` to the path of Campfire.exe and run `npx playwright-core install chromium --no-shell` first |
 | `node scripts/transfer-smoke.cjs` | Test queueing, throttling, retry and resume after closing the installed app. Set `INSTALLED_APP` on a clean Windows test account first. |
+| `node scripts/productivity-smoke.cjs` | Exercise batches, scheduling, duplicate checks, queue priority, search and file sorting. Set `INSTALLED_APP` on a clean Windows test account to check tray controls too. |
 | `npm run dev` | Preview the interface with simulated downloads in a browser |
 | `npm run dist:win` | Build the x64 Windows installer, ZIP and checksums in `dist/` on Windows |
 

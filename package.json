@@ -1,6 +1,6 @@
 {
   "name": "campfire",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "private": true,
   "productName": "Campfire",
   "description": "A Windows download manager with a pixel-art campsite, mini mode and optional Chrome and Edge integration",

@@ -31,9 +31,10 @@ async function run() {
   const server = http.createServer((req,res) => {
     if (req.url === '/') {
       res.writeHead(200,{'Content-type':'text/html'})
-      return res.end('<a id="a" href="/test.zip">Direct file</a><a id="b" href="/account.zip">Account file</a><a id="c" href="/off.zip">Disabled</a>')
+      return res.end('<a id="a" href="/test.zip">Direct file</a><a id="b" href="/account.zip">Account file</a>' +
+        '<a id="c" href="/off.zip">Disabled</a><a id="d" href="/excluded.zip">Excluded</a>')
     }
-    if (!['/test.zip','/account.zip','/off.zip'].includes(req.url)) return res.writeHead(404).end()
+    if (!['/test.zip','/account.zip','/off.zip','/excluded.zip','/manual.zip'].includes(req.url)) return res.writeHead(404).end()
     if (req.url === '/account.zip' && req.headers['user-agent'].startsWith('Campfire/')) return res.writeHead(403).end()
     res.writeHead(200, {'Content-type':'application/zip','Content-Length':payload.length,'Content-Disposition':'attachment; filename="' + req.url.slice(1) + '"'})
     let offset = 0
@@ -83,14 +84,32 @@ async function run() {
     assert.match(status,/Connected/)
     const web = await context.newPage()
     await web.goto(url)
-    for (const [link, name] of [['a','test.zip'],['b','account.zip'],['c','off.zip']]) {
+    let completedInBrowser = 0
+    for (const link of ['a','b','d','c']) {
+      if (link === 'd') {
+        await page.click('summary')
+        await page.fill('#sites','https://files.example/link?token=private')
+        await page.click('#save')
+        await page.locator('#domainStatus[data-ok=false]').waitFor()
+        assert.equal(await page.evaluate(async () => (await chrome.storage.local.get('sites')).sites), undefined)
+        await page.fill('#sites','127.0.0.1\nBücher.EXAMPLE.\n127.0.0.1')
+        await page.click('#save')
+        await page.locator('#domainStatus[data-ok=true]').waitFor()
+        assert.deepEqual(await page.evaluate(async () => (await chrome.storage.local.get('sites')).sites), ['127.0.0.1','xn--bcher-kva.example'])
+      }
       if (link === 'c') {
+        await page.fill('#sites','')
+        await page.click('#save')
+        await page.locator('#domainStatus[data-ok=true]').waitFor()
+        assert.deepEqual(await page.evaluate(async () => (await chrome.storage.local.get('sites')).sites), [])
+        await page.click('summary')
         await page.uncheck('#enabled')
         await page.waitForFunction(()=>!document.querySelector('#enabled').disabled)
       }
       const dl = link === 'a' ? null : web.waitForEvent('download',{timeout:10000})
       await web.locator('#'+link).click()
       if (dl) {
+        completedInBrowser++
         const download = await dl
         assert.equal(await download.failure(), null)
         assert.deepEqual(await fs.readFile(await download.path()),payload)
@@ -103,11 +122,25 @@ async function run() {
       assert.equal(manager.list()[0].status,'completed')
       assert.equal(manager.list()[0].name,selectedName)
       assert.deepEqual(await fs.readFile(path.join(files,selectedName)),payload)
-      assert.equal(rows.filter(row => row[0] === 'complete').length, link === 'a' ? 0 : link === 'b' ? 1 : 2)
+      assert.equal(rows.filter(row => row[0] === 'complete').length, completedInBrowser)
     }
     assert.deepEqual(offers,['/test.zip','/account.zip'])
     assert.deepEqual(await fs.readdir(files),[selectedName])
-    console.log('Browser integration verified. Direct link captured once, protected and disabled cases completed in Chromium.')
+    // An explicit link uses the same validation with capture switched off.
+    await page.fill('#link',url+'/account.zip')
+    await page.click('#send')
+    await page.locator('#status[data-ok=false]').waitFor()
+    assert.equal(manager.list().length,1)
+    await page.fill('#link',url+'/manual.zip#fragment')
+    await page.click('#send')
+    await page.locator('#status[data-ok=true]').waitFor()
+    assert.equal(await page.inputValue('#link'),'')
+    assert.deepEqual(offers,['/test.zip','/account.zip','/account.zip','/manual.zip'])
+    for (let n=0; n<100 && manager.list().filter(i=>i.status==='completed').length<2; n++) await sleep(100)
+    assert.deepEqual(await fs.readFile(path.join(files,'manual.zip')),payload)
+    assert.equal(manager.list().length,2)
+    assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length),4)
+    console.log('Chrome manual send and capture verified. Protected, excluded and disabled downloads stayed in Chromium.')
   } finally {
     await context?.close()
     listener.close()

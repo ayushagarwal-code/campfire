@@ -1,3 +1,6 @@
+import { setupCamp } from './shop.js'
+import { setupAdd } from './add.js'
+import { kinds } from './kinds.mjs'
 import { icon, mallow } from './icons.js'
 import { renderList, isActive, bytes } from './list.js'
 import { updateScene } from './scene.js'
@@ -28,7 +31,8 @@ function setupIcon(node, name, label) {
 }
 all('[data-icon]').forEach(node => setupIcon(node, node.dataset.icon))
 all('[data-mallow]').forEach(node => { node.innerHTML = mallow })
-$('#rewards').title = 'Toasted marshmallows'
+$('#rewards').title = 'Marshmallow shop, companions and statistics'
+const campUI = setupCamp(invoke, toast)
 $('#clear').title = 'Clear completed'
 
 function toast(text) {
@@ -153,21 +157,24 @@ function draw(next) {
   $('#extensionPath').textContent = $('#extensionPath').title = state.extensionFolder || ''
   $('#startupRow').hidden = typeof state.startup !== 'boolean'
   $('#startupSetting').checked = state.startup === true
+  $('#organize').checked = next.organize === true
   updateControl(next)
   if (changedMode) {
     setupIcon($('#compact'), state.mini ? 'expand' : 'small', state.mini ? 'Expand Campfire' : 'Mini mode')
   }
   setupIcon($('#maximize'),state.maximized ? 'restore' : 'maximize',state.maximized ? 'Restore' : 'Maximize')
   $('#earned').textContent = state.marshmallows
-  $('#collectionTitle').textContent = state.marshmallows + ' toasted marshmallow' + (state.marshmallows === 1 ? '' : 's')
+  $('#hideTray').hidden = $('#trayRow').hidden = !state.trayAvailable
+  $('#traySetting').checked = !!state.closeToTray
+  campUI.draw(state)
   for (const node of all('.folder')) node.title = node.textContent = next.folder || ''
   const active = state.items.filter(isActive)
   updateActivity(active)
   const featured = active.find(item => item.status === 'downloading') ||
     active.find(item => item.status === 'retrying') || active.find(item => item.queuePosition === 1) ||
-    active[0] || state.items[0]
-  renderList(state.items,filter,state.mini,featured)
-  updateScene({ idle:!active.length, stopped:featured?.status !== 'downloading',
+    active[0] || state.items.filter(i => i.status === 'scheduled').sort((a,b) => a.startAt - b.startAt)[0] || state.items[0]
+  renderList(state.items,filter,state.mini,featured,$('#search').value,$('#kind').value)
+  updateScene({ companion:state.camp.companion, weather:state.camp.weather, idle:!active.length, stopped:featured?.status !== 'downloading',
     amount:active.length && featured.total ? featured.received / featured.total : 0, won, still })
   if (won) celebrate()
 }
@@ -187,37 +194,36 @@ function toggleFilter(tab) {
   $('main').scrollTop = 0
 }
 
-async function newDownload(link = '') {
-  if ($('dialog[open]')) return
-  if (state?.mini && !await invoke('mini')) return
-  $('#link').value = link
-  $('#add .error').textContent = ''
-  $('#add').showModal()
-  $('#link').focus()
+function resetSearch() {
+  $('#search').value = ''
+  $('#kind').value = ''
+  $('#searchBar').hidden = true
+  $('#find').setAttribute('aria-expanded','false')
 }
-
-$('#add form').onsubmit = async event => {
-  event.preventDefault()
-  const value = $('#link').value.trim()
-  try {
-    const url = new URL(value)
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || value.length > 16384) {
-      throw new TypeError()
-    }
-  } catch {
-    $('#add .error').textContent = 'Enter an HTTP or HTTPS link without a username or password.'
-    $('#link').focus()
-    return
+function search(open) {
+  if (open) {
+    $('#searchBar').hidden = false
+    $('#find').setAttribute('aria-expanded','true')
+    $('main').scrollTop = 0
+    $('#search').focus()
+    $('#search').select()
+  } else {
+    resetSearch()
+    $('#find').focus()
+    draw(state)
   }
-  const button = $('#add [type=submit]')
-  button.disabled = true
-  if (await invoke('add',value)) {
-    $('#add').close()
-    $('#link').value = ''
+}
+for (const kind of kinds) $('#kind').add(new Option(kind,kind))
+$('#find').onclick = () => search($('#searchBar').hidden)
+$('#endSearch').onclick = () => search(false)
+$('#search').oninput = $('#kind').onchange = () => draw(state)
+const newDownload = setupAdd({
+  getState: () => state, invoke, toast, inspect: links => api.invoke('inspect',links),
+  onAdded() {
+    resetSearch()
     toggleFilter('all')
   }
-  button.disabled = false
-}
+})
 
 function confirmAction(action,id) {
   const cancel = action === 'cancel'
@@ -255,6 +261,12 @@ $('#motionSetting').onchange = event => {
   draw(state)
 }
 $('#audioSetting').onchange = event => sound(event.target.checked)
+$('#organize').onchange = async event => {
+  const field = event.target
+  field.disabled = true
+  if (!await invoke('organize',field.checked)) field.checked = !!state.organize
+  field.disabled = false
+}
 $('#automatic').onchange = event => invoke('automatic',event.target.checked)
 $('#updateAction').onclick = () => {
   const status = state.update.status
@@ -277,16 +289,18 @@ $('#copyExtension').onclick = async () => {
   }
 }
 api.onCapture?.(() => {
-  if (state && filter === 'completed') toggleFilter('all')
+  if (state) { resetSearch(); toggleFilter('all') }
 })
 $('#settings').onclick = () => $('#preferences').showModal()
-$('#rewards').onclick = () => $('#collection').showModal()
+$('#rewards').onclick = campUI.open
+$('#traySetting').onchange = async event => {
+  const field = event.target
+  field.disabled = true
+  if (!await invoke('closeToTray',field.checked)) field.checked = !!state.closeToTray
+  field.disabled = false
+}
 $('#new').onclick = () => newDownload()
 $('#quickAdd').onclick = () => newDownload()
-$('#example').onclick = () => {
-  $('#link').value = 'https://example.com/Pine-trail.zip'
-  $('#link').focus()
-}
 $('#compact').onclick = () => invoke('mini')
 $('#restart').onclick = () => location.reload()
 $('#clear').onclick = () => confirmAction('clearCompleted')
@@ -297,19 +311,36 @@ document.addEventListener('click', event => {
   if (!button) return
   const action = button.dataset.action
   const id = button.closest('[data-id]')?.dataset.id
-  if (action === 'cancel') confirmAction(action,id)
+  if (action === 'reschedule') {
+    const item = state.items.find(i => i.id === id && i.status === 'scheduled')
+    if (item) newDownload.reschedule(item)
+  } else if (action === 'startNow') {
+    resetSearch()
+    toggleFilter('all')
+    invoke(action,id)
+  } else if (action === 'cancel') confirmAction(action,id)
   else invoke(action,id)
 })
 document.addEventListener('keydown', event => {
   if ($('dialog[open]')) return
-  if (event.key === 'Escape' && state?.mini) invoke('mini')
+  if (event.ctrlKey && event.key.toLowerCase() === 'f' && !state?.mini) {
+    event.preventDefault()
+    search(true)
+  }
+  if (event.key === 'Escape') {
+    if (state?.mini) invoke('mini')
+    else if (!$('#searchBar').hidden) search(false)
+  }
   if (event.ctrlKey && event.key.toLowerCase() === 'n') {
     event.preventDefault()
     newDownload()
   }
 })
 document.addEventListener('paste', event => {
-  if (!$('dialog[open]')) newDownload(event.clipboardData.getData('text/plain').trim())
+  if (!$('dialog[open]') && event.target !== $('#search')) {
+    event.preventDefault()
+    newDownload(event.clipboardData.getData('text/plain').trim())
+  }
 })
 document.addEventListener('dragover', event => {
   event.preventDefault()
@@ -321,9 +352,14 @@ document.addEventListener('dragleave', event => {
 document.addEventListener('drop', event => {
   event.preventDefault()
   $('#drop').hidden = true
-  const link = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(v => v && !v.startsWith('#')) ||
+  const link = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).filter(v => v && !v.startsWith('#')).join('\n') ||
     event.dataTransfer.getData('text/plain')
-  if ($('#add').open) $('#link').value = link
+  if ($('#add').open) {
+    if (!$('#link').disabled) {
+      $('#link').value = link
+      $('#link').dispatchEvent(new Event('input'))
+    }
+  }
   else if (!link || !/^https?:/i.test(link)) toast('Drop a direct link to a file.')
   else newDownload(link)
 })

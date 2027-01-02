@@ -19,7 +19,7 @@ test('only the bundled extension can connect through either Windows browser regi
   assert.deepEqual(host.allowed_origins, ['chrome-extension://' + id + '/'])
   assert.equal(host.name, 'app.campfire.downloads')
   assert.equal(host.path, 'CampfireBridge.exe')
-  assert.deepEqual(manifest.permissions.slice().sort(), ['downloads','nativeMessaging','storage'])
+  assert.deepEqual(manifest.permissions.slice().sort(), ['contextMenus','downloads','nativeMessaging','storage'])
   assert.equal(manifest.host_permissions, undefined)
   assert.equal(manifest.version, require('../package.json').version)
   const installer = await fs.readFile(path.join(__dirname,'../build/installer.nsh'), 'utf8')

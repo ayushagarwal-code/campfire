@@ -7,13 +7,32 @@
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <header><img src="icon.png" alt="" width="32" height="32">Campfire</header>
-  <label>
-    Capture downloads
-    <input id="enabled" type="checkbox" role="switch" disabled>
-  </label>
-  <p>Direct files go to Campfire on this PC. Protected files stay in your browser.</p>
-  <button id="check">Check connection</button>
+  <header>
+    <img src="icon.png" alt="" width="32" height="32">Campfire
+    <button id="check">Check connection</button>
+  </header>
   <div id="status" role="status"></div>
+  <form id="manual" novalidate>
+    <label for="link">Direct file link</label>
+    <input type="url" id="link" placeholder="https://example.com/file.zip" spellcheck="false" autocomplete="off" maxlength="16385">
+    <button id="send" class="primary" type="submit">Send to Campfire</button>
+    <p>You can also choose <strong>Download with Campfire</strong> when you right-click a file link.</p>
+  </form>
+  <section>
+    <label for="enabled">Capture downloads
+      <input id="enabled" type="checkbox" role="switch" disabled>
+    </label>
+    <p>Send supported downloads automatically. You can always send a link manually.</p>
+    <details>
+      <summary>Skip automatic capture <span id="count"></span></summary>
+      <form id="exceptions" novalidate>
+        <label for="sites">Download domains</label>
+        <p id="help">Enter one file host per line. Each entry also covers its subdomains.</p>
+        <textarea id="sites" rows="2" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="help" disabled></textarea>
+        <button id="save" type="submit" disabled>Save domains</button>
+        <div id="domainStatus" role="status"></div>
+      </form>
+    </details>
+  </section>
 </body>
 </html>

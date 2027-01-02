@@ -1,3 +1,5 @@
+import { drawCompanion } from './companions.js'
+
 // All geometry uses the same pixel grid as the lakeside scene.
 const canvas = document.querySelector('#lights')
 const ctx = canvas.getContext('2d')
@@ -6,6 +8,9 @@ const center = 264
 const floorY = 154
 let progress = 0, resting = true, paused = false, reduced = false
 let wonAt = -10000, tossedAt = -10000, tick
+let visitor = 'none', weatherMode = 'clear'
+const cycle = ['clear','fireflies','rain','snow']
+const interval = 4 * 60 * 1000
 
 function block(x, y, w, h, color) {
   ctx.fillStyle = color
@@ -103,8 +108,9 @@ function flames(t, height, width, bottom) {
   }
 }
 
-function night(t) {
-  for (let i = 0; i < 25; i++) {
+function night(t, weather) {
+  const wet = weather === 'rain' || weather === 'snow'
+  for (let i = 0; !wet && i < 25; i++) {
     const light = sin(t * 1.9 + i * 7.7)
     if (light < .04) continue
     ctx.globalAlpha = .85 * light
@@ -116,11 +122,64 @@ function night(t) {
   for (const [x,y] of [[240,10],[340,34],[208,26],[293,27],[176,13],[404,8],[276,107],[264,118],[232,111],[291,99]]) {
     const value = sin(t * 1.8 + x)
     ctx.globalAlpha = max(0, value * .65)
-    if (value > 0) glint(x,y,value > .9 ? 2 : 1,'#ffdcc5')
+    if (!wet && value > 0) glint(x,y,value > .9 ? 2 : 1,'#ffdcc5')
   }
   ctx.globalAlpha = .58 + .14 * sin(t * 5)
   glow(114, 136, 16, '#ffb42db5')
   ctx.globalAlpha = 1
+}
+
+function weatherLayer(t, weather) {
+  ctx.save()
+  if (weather === 'rain') {
+    block(0,0,543,181,'#14234f55')
+    for (let i=0; i<170; i++) {
+      const speed = .46 + (i%7)*.046
+      const phase = (t*speed + i*.61803) % 1
+      const x = (i*173.419+51) % 602 - 48*phase
+      const y = phase*197-9
+      ctx.globalAlpha = .18+i%5*.06
+      for (let j=0; j<2+(i%3); j++) block(x-j,y+3*j,1,3,'#b5d9ff')
+    }
+    // Expanding ellipses catch the light on the lake.
+    for (let i=0; i<19; i++) {
+      const age = (t*(.8+i%3*.24)+i*.383) % 1
+      const x = 169+(i*67.31)%182, y = 105+(i*17.1)%21
+      const r = 1+floor(age*7)
+      ctx.globalAlpha = .64*(1-age)
+      const color = x>212 && x<279 ? '#ffe1bd' : '#e5eaff'
+      block(x-r,y,2,1,color)
+      block(x+r-1,y,2,1,color)
+      if (r>2) {
+        block(x-r+2,y-1,r*2-3,1,color)
+        block(x-r+2,y+1,r*2-3,1,color)
+      }
+    }
+  } else if (weather === 'snow') {
+    block(0,0,543,181,'#92b2e323')
+    for (let i=0; i<155; i++) {
+      const phase = (t*(.075+i%8*.009)+i*.382) % 1
+      const x = (i*173.419)%581 - 19 + sin(t*.9+i*2.4)*14 + cos(phase*9+i)*5
+      const y = phase*190-5
+      ctx.globalAlpha = .35+i%6*.12
+      if (i%11===0) glint(x,y,1,'#e0f3ff')
+      else block(x,y,i%4 ? 1 : 2,i%4 ? 1 : 2,'#f4fcff')
+    }
+  } else if (weather === 'fireflies') {
+    block(0,0,543,181,'#19083936')
+    for (let i=0; i<42; i++) {
+      const x = 14+(i*61.81)%520 + sin(t*.69+i)*13
+      const y = 58+(i*47.2)%101 + cos(t*.85+i*.7)*9
+      const pulse = .5+.5*sin(t*(1.3+i%5*.17)+i)
+      // Dim as lights drift past the raccoon's face.
+      const distance = Math.hypot((x-376)*.8, y-104)
+      ctx.globalAlpha = (.18+.82*pulse) * min(1,max(0,(distance-18)/12))
+      glow(x,y,5+pulse*5,i%3 ? '#e6ff53c4' : '#81ffc5c4')
+      block(x,y,i%3 ? 1 : 2,2,'#fffebe')
+      if (pulse>.94) glint(x,y,1,'#efff94')
+    }
+  }
+  ctx.restore()
 }
 
 function landingLog(seconds) {
@@ -160,11 +219,14 @@ function draw(now) {
   const h = 20 + intensity * 33
   const w = 10 + intensity * 8
   ctx.clearRect(0,0,canvas.width,canvas.height)
-  night(t)
+  const weather = weatherMode === 'auto' ? cycle[floor(Date.now()/interval) % cycle.length] : weatherMode
+  night(t,weather)
+  weatherLayer(t,weather)
   const sinceToss = (now - tossedAt) / 1000
   pit(!reduced && sinceToss < .7 ? stage - 1 : stage)
   glow(center, floorY - 13, h * 1.6, '#ff6412b3')
   glow(center, floorY - 9, h, '#ff991866')
+  drawCompanion(ctx,visitor,198,155,t,celebrating)
   flames(t,h,w,floorY - 2)
   log(center + 13, floorY + 4, -32, -7)
   log(center - 12, floorY + 5, 31, -8)
@@ -191,15 +253,18 @@ function render() {
   if (document.hidden) return
   draw(performance.now())
   if (!reduced) tick = setTimeout(render, 83)
+  else if (weatherMode === 'auto') tick = setTimeout(render, interval - Date.now()%interval)
 }
 
-export function updateScene({ amount, idle, stopped, won, still }) {
+export function updateScene({ amount, idle, stopped, won, still, companion = 'none', weather = 'clear' }) {
   if (!idle && !stopped && !still && !resting && floor(amount * 4) > floor(progress * 4)) {
     tossedAt = performance.now()
   }
   progress = Math.min(1, Math.max(0, amount || 0))
   resting = idle
   paused = stopped
+  visitor = companion
+  weatherMode = weather
   if (won) wonAt = performance.now()
   if (won && still) setTimeout(render, 5100)
   if (reduced !== still || still || !tick) {

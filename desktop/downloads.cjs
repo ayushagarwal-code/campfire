@@ -15,6 +15,15 @@ const { openPart, discard, checkPart } = require('./partials.cjs');
 
 class DownloadError extends Error {}
 
+const year = 365 * 24 * 60 * 60 * 1000;
+
+function validateStart(startAt) {
+  const now = Date.now();
+  if (!Number.isSafeInteger(startAt) || startAt <= now || startAt > now + year) {
+    throw new DownloadError('Choose a future start time within the next 365 days.');
+  }
+}
+
 function parseLink(value, base) {
   if (typeof value === 'string' && value.trim() && value.length <= 16_384) {
     try {
@@ -26,6 +35,37 @@ function parseLink(value, base) {
     } catch { /* Report the same validation error for all malformed links. */ }
   }
   throw new DownloadError('Enter an HTTP or HTTPS link without embedded credentials.');
+}
+
+// Compare normalized links in the main process so the renderer never needs
+// the URLs (including any private query parameters) of existing downloads.
+function uniqueLinks(links) {
+  if (!Array.isArray(links) || !links.length || links.length > 100) {
+    throw new DownloadError('Enter 1 to 100 download links.');
+  }
+  const unique = new Set();
+  let size = links.length - 1;
+  let canonicalSize = size;
+  for (const [index, value] of links.entries()) {
+    let href;
+    try {
+      // URL accepts tabs, embedded newlines and "https:example.org". A batch
+      // must use one complete link per line, matching the desktop form.
+      if (typeof value !== 'string' || value.length > 16_384 || !/^https?:\/\//i.test(value.trim()) ||
+          /[\s\\\x00-\x1f\x7f]/u.test(value.trim())) throw new TypeError();
+      href = parseLink(value).href;
+    } catch {
+      throw new DownloadError('Enter an HTTP or HTTPS link without spaces or credentials on line ' + (index + 1) + '.');
+    }
+    if (/[\r\n]/.test(value) || href.length > 16_384) {
+      throw new DownloadError('Enter one link of at most 16,384 characters per line.');
+    }
+    size += Buffer.byteLength(value);
+    canonicalSize += Buffer.byteLength(href);
+    if (Math.max(size, canonicalSize) > 512 * 1024) throw new DownloadError('Use at most 512 KiB of links at once.');
+    unique.add(href);
+  }
+  return unique;
 }
 
 function decode(value) {
@@ -248,24 +288,38 @@ function restore(record) {
   }
   if (!['error', 'canceled'].includes(item.status)) {
     if (item.resumeOnOpen && item.directory) {
-      if (item.status !== 'paused') item.status = 'queued';
+      if (item.status === 'scheduled') {
+        // A missed start time is valid. A damaged timestamp must never
+        // silently turn a future download into an immediate one.
+        if (!Number.isSafeInteger(item.startAt) || item.startAt <= 0 || item.startAt > Date.now() + year) {
+          item.status = 'error';
+          item.error = 'Saved start time unavailable. Retry to start now.';
+        }
+      } else if (item.status !== 'paused') item.status = 'queued';
     } else {
       item.status = 'error';
       item.error = 'Interrupted when Campfire closed. Retry to start again.';
     }
     item.path = '';
   }
+  if (item.status !== 'scheduled') delete item.startAt;
+  if (item.status !== 'paused' || !Number.isSafeInteger(item.pauseOrder) || item.pauseOrder < 1) delete item.pauseOrder;
   return item;
 }
 
 function createManager({
   getDirectory, onChange = () => {}, initialItems = [], browserRequest,
-  limits: initialLimits, checkDirectory = async () => {}
+  limits: initialLimits, checkDirectory = async () => {},
+  getOrganize = () => false, destinationFor = item => item.directory,
+  canStartScheduled = () => true
 }) {
   const items = new Map();
   const pending = new Map();
   const queue = new Set();
   const active = new Set();
+  const scheduled = new Set();
+  let scheduleTimer;
+  let pauseOrder = 0;
   const reservations = new Set();
   const settling = new Set();
   let limits = normalizeLimits(initialLimits);
@@ -291,7 +345,9 @@ function createManager({
   if (Array.isArray(initialItems)) {
     for (const record of initialItems.slice().reverse()) {
       const item = restore(record);
-      if (item) items.set(item.id, item);
+      if (!item) continue;
+      items.set(item.id, item);
+      if (item.pauseOrder) pauseOrder = Math.max(pauseOrder, item.pauseOrder);
     }
   }
 
@@ -317,7 +373,7 @@ function createManager({
     const item = {
       id, name: fileName(url), url: url.href, path: '', directory, createdAt: Date.now(),
       received: 0, total: 0, speed: 0, status: 'queued', error: '', retryCount: 0,
-      connections: 0, resumable: false
+      connections: 0, resumable: false, organize: Boolean(getOrganize())
     };
     if (hint) {
       item.hint = { filename: hint.name, total: hint.total, mime: hint.mime };
@@ -349,10 +405,10 @@ function createManager({
   async function connect(job) {
     const { item } = job;
     await checkDirectory(item.directory);
-    job.controller.signal.throwIfAborted();
+    await wait(job, 0, job.controller.signal);
     const { file } = await openPart(item);
     job.file = file;
-    job.controller.signal.throwIfAborted();
+    await wait(job, 0, job.controller.signal);
     const source = await getResponse(parseLink(item.url), job);
     job.source = source;
     source.response.on('error', () => {}); // A paused or provisional body can disconnect before the next read.
@@ -415,8 +471,9 @@ function createManager({
     } finally {
       await releaseFiles(job);
     }
+    const destination = await destinationFor(item);
     const part = await checkPart(item);
-    item.path = await publish(part, item.directory, item.name);
+    item.path = await publish(part, destination, item.name);
     item.name = path.basename(item.path);
     item.status = 'completed';
     item.completedAt = Date.now();
@@ -503,17 +560,122 @@ function createManager({
     }
   }
 
-  function enqueue(job) {
-    const { item } = job;
+  function register(job) {
     if (closing) throw new DownloadError('Campfire is closing.');
-    item.status = 'queued';
-    item.retryAt = undefined;
+    const { item } = job;
     items.set(item.id, item);
     pending.set(item, job);
+  }
+
+  function queueJob(job) {
+    register(job);
+    const { item } = job;
+    scheduled.delete(job);
+    item.status = 'queued';
+    item.retryAt = undefined;
+    delete item.startAt;
+    delete item.pauseOrder;
     queue.add(job);
+  }
+
+  function enqueue(job) {
+    queueJob(job);
     pump();
     notify();
-    return item.id;
+    return job.item.id;
+  }
+
+  function schedule(job, startAt) {
+    register(job);
+    job.item.status = 'scheduled';
+    job.item.startAt = startAt;
+    scheduled.add(job);
+  }
+
+  // One timer for all scheduled jobs. Recheck the wall clock periodically
+  // for clock changes and long waits that exceed Node's timer limit.
+  function checkSchedule() {
+    clearTimeout(scheduleTimer);
+    if (closing || !scheduled.size || !canStartScheduled()) return;
+    const now = Date.now();
+    const due = [];
+    let delay = 60_000;
+    for (const job of scheduled) {
+      const remaining = job.item.startAt - now;
+      if (remaining <= 0) due.push(job);
+      else delay = Math.min(delay, remaining);
+    }
+    due.sort((a, b) => a.item.startAt - b.item.startAt);
+    for (const job of due) queueJob(job);
+    if (scheduled.size) scheduleTimer = setTimeout(checkSchedule, delay).unref();
+    if (due.length) {
+      pump();
+      notify();
+    }
+  }
+
+  function startNow(id) {
+    const job = pending.get(items.get(id));
+    if (!scheduled.has(job)) return;
+    enqueue(job);
+    checkSchedule();
+  }
+
+  function reschedule(value) {
+    const job = pending.get(items.get(value?.id));
+    if (!scheduled.has(job)) throw new DownloadError('This download is no longer scheduled.');
+    if (value.startAt === 0) return startNow(value.id);
+    validateStart(value.startAt);
+    job.item.startAt = value.startAt;
+    checkSchedule();
+    notify(true);
+  }
+
+  function filterPending(unique) {
+    for (const item of items.values()) {
+      if (['downloading', 'queued', 'paused', 'retrying', 'scheduled'].includes(item.status)) {
+        unique.delete(item.url);
+      }
+    }
+  }
+
+  function inspect(links) {
+    const unique = uniqueLinks(links);
+    const count = unique.size;
+    filterPending(unique);
+    return { duplicates: count - unique.size };
+  }
+
+  function addBatch(value) {
+    const { links, startAt = 0, allowDuplicates = false } = value || {};
+    if (closing) throw new DownloadError('Campfire is closing.');
+    if (typeof allowDuplicates !== 'boolean') throw new DownloadError('Invalid duplicate preference.');
+    if (startAt !== 0) validateStart(startAt);
+    const unique = uniqueLinks(links);
+    if (!allowDuplicates) filterPending(unique);
+    // Complete validation and prepare every item before starting any one of
+    // them. Publish a single queue update even for a full 100-link batch.
+    const jobs = Array.from(unique, link => makeJob(createItem(link)));
+    for (const job of jobs) {
+      if (startAt) schedule(job, startAt);
+      else queueJob(job);
+    }
+    if (jobs.length) {
+      if (startAt) checkSchedule();
+      else pump();
+      notify();
+    }
+    return { added: jobs.length, skipped: links.length - jobs.length };
+  }
+
+  function prioritize(id) {
+    const job = pending.get(items.get(id));
+    if (!queue.has(job) || queue.values().next().value === job) return;
+    const previous = [...queue];
+    queue.clear();
+    queue.add(job);
+    for (const other of previous) queue.add(other);
+    notify(true);
   }
 
   function startPending() {
@@ -524,11 +686,17 @@ function createManager({
       // Browser capture can enqueue work before the window has finished loading.
       if (pending.has(item)) continue;
       if (item.status === 'paused') pending.set(item, makeJob(item));
+      if (item.status === 'scheduled') schedule(makeJob(item), item.startAt);
       if (item.status === 'queued') waiting.push(item);
     }
     // Previously active jobs get their slots before the existing FIFO queue.
     waiting.sort((a,b) => (a.queuePosition || 0) - (b.queuePosition || 0));
-    for (const item of waiting) enqueue(makeJob(item));
+    for (const item of waiting) queueJob(makeJob(item));
+    if (waiting.length) {
+      pump();
+      notify();
+    }
+    checkSchedule();
   }
 
   async function prepareBrowser(input, { signal } = {}) {
@@ -578,17 +746,41 @@ function createManager({
     }
   }
 
-  function pause(id) {
-    const item = items.get(id);
-    const job = pending.get(item);
-    if (!job || job.finishing || item.status === 'paused') return;
+  function pauseJob(job) {
+    if (!job || job.finishing || !['downloading', 'queued', 'retrying'].includes(job.item.status)) return false;
+    const { item } = job;
     clearTimeout(job.timer);
     active.delete(job);
     queue.delete(job);
     if (job.running && !job.gate) job.gate = Promise.withResolvers();
     item.status = 'paused';
+    item.pauseOrder = ++pauseOrder;
     item.retryAt = undefined;
     item.speed = 0;
+    return true;
+  }
+
+  function pause(id) {
+    if (!pauseJob(pending.get(items.get(id)))) return;
+    pump();
+    notify();
+  }
+
+  function pauseAll() {
+    // Don't pump between pauses, or a waiting link could open as a slot
+    // becomes free. Record the active jobs first, then the user's queue order.
+    let changed = false;
+    for (const job of active) if (pauseJob(job)) changed = true;
+    for (const job of queue) if (pauseJob(job)) changed = true;
+    for (const job of pending.values()) if (job.item.status === 'retrying' && pauseJob(job)) changed = true;
+    if (changed) notify();
+  }
+
+  function resumeAll() {
+    const paused = [...pending.values()].filter(job => job.item.status === 'paused');
+    if (!paused.length) return;
+    paused.sort((a, b) => (a.item.pauseOrder || 0) - (b.item.pauseOrder || 0));
+    for (const job of paused) queueJob(job);
     pump();
     notify();
   }
@@ -599,9 +791,13 @@ function createManager({
     clearTimeout(job.timer);
     active.delete(job);
     queue.delete(job);
+    scheduled.delete(job);
     pending.delete(item);
-    if (!preserve) item.status = 'canceled';
-    else if (item.status !== 'paused') item.status = 'queued';
+    if (!preserve) {
+      item.status = 'canceled';
+      delete item.startAt;
+      delete item.pauseOrder;
+    } else if (!['paused','scheduled'].includes(item.status)) item.status = 'queued';
     item.speed = 0;
     item.retryAt = undefined;
     job.controller.abort();
@@ -618,7 +814,8 @@ function createManager({
     const item = createItem(previous.url, id, previous.browser && browserOffer({ ...previous.hint, url: previous.url }));
     if (previous.status === 'error' && previous.partial?.saved) {
       if (item.directory === previous.directory) {
-        Object.assign(item, { partial: previous.partial, received: previous.received, total: previous.total, resumable: true });
+        Object.assign(item, { partial: previous.partial, received: previous.received, total: previous.total,
+          resumable: true, organize: previous.organize === true });
       } else {
         track(discard(previous));
       }
@@ -629,6 +826,7 @@ function createManager({
 
   return {
     list, pause, prepareBrowser, startPending, retry,
+    addBatch, inspect, checkSchedule, startNow, reschedule, pauseAll, resumeAll, prioritize,
     add: link => enqueue(makeJob(createItem(link))),
     setLimits(value) {
       limits = normalizeLimits(value, true);
@@ -644,7 +842,9 @@ function createManager({
     cancel(id) {
       const job = pending.get(items.get(id));
       if (!job || job.finishing) return;
+      const wasScheduled = scheduled.has(job);
       stop(job, false);
+      if (wasScheduled) checkSchedule();
       pump();
       notify(true);
     },
@@ -667,6 +867,7 @@ function createManager({
         for (const { item } of queue) item.queuePosition = position++;
       }
       closing = true;
+      clearTimeout(scheduleTimer);
       for (const abort of [...reservations]) abort();
       for (const job of pending.values()) stop(job, preserve && (!job.item.browser || rememberBrowser));
       await Promise.all([...settling]);

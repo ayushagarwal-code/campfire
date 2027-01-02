@@ -31,7 +31,7 @@ function event() {
 }
 
 // Run the real service worker with a fresh extension context for each case.
-function browser({ enabled = true, fail = '' } = {}) {
+function browser({ enabled = true, sites = [], fail = '' } = {}) {
   const items = new Map()
   const ports = []
   const actions = []
@@ -61,8 +61,19 @@ function browser({ enabled = true, fail = '' } = {}) {
       downloads.onChanged.emit({ id, state: { current: 'interrupted' } })
     }
   }
-  const storage = { local: { async get() { return { enabled } } }, onChanged: event() }
+  const storage = { local: { async get() { return { enabled, sites } } }, onChanged: event() }
+  const contextMenus = {
+    onClicked: event(), removeAll(callback) { this.menu = null; callback() },
+    create(options) { this.menu = structuredClone(options) }
+  }
+  const action = {
+    async setBadgeText({ text }) { this.text = text },
+    async setTitle({ title }) { this.title = title },
+    async setBadgeBackgroundColor() {}
+  }
   const runtime = {
+    onInstalled: event(),
+    getURL: name => 'chrome-extension://example/'+name,
     onMessage: event(),
     connectNative(host) {
       if (fail === 'connect') throw new Error('Native messaging missing')
@@ -79,7 +90,7 @@ function browser({ enabled = true, fail = '' } = {}) {
     }
   }
   vm.runInNewContext(worker, {
-    chrome: { downloads, runtime, storage },
+    chrome: { downloads, runtime, storage, contextMenus, action },
     URL,
     setTimeout(fn, ms) { timers.set(fn, ms); return fn },
     clearTimeout(fn) { timers.delete(fn) }
@@ -100,7 +111,13 @@ function browser({ enabled = true, fail = '' } = {}) {
       assert.equal(runtime.onMessage.emit({ type: 'check' }, {}, value => resolve(structuredClone(value))), true)
     })
   }
-  return { create, ports, actions, downloads, storage, timers, timeout, check }
+  function send(url) {
+    return new Promise(resolve => {
+      const sender = { url: runtime.getURL('popup.html') }
+      assert.equal(runtime.onMessage.emit({ type: 'send', url }, sender, value => resolve(structuredClone(value))), true)
+    })
+  }
+  return { create, ports, actions, downloads, storage, timers, timeout, check, send, contextMenus, action, runtime }
 }
 
 test('passes only the final link and file details, then cancels only after acceptance', async () => {
@@ -262,4 +279,97 @@ test('popup can check the installed app without creating a download', async () =
   b.timeout(12000)
   assert.deepEqual(await missing, { connected: false })
   assert.deepEqual(b.actions, [])
+})
+
+test('skip list checks both hosts and their subdomains without matching unrelated names or page referrers', async () => {
+  const b = browser({ sites:['example.org','xn--bcher-kva.example'] })
+  b.create()
+  b.create({ id:32, url:'https://other.example/start', finalUrl:'https://FILES.Example.org./doc.pdf' })
+  b.create({ id:33, finalUrl:'https://unrelated.example/redirect.zip' })
+  b.create({ id:34, url:'https://bücher.example/start', finalUrl:undefined })
+  b.create({ id:35, url:'https://notexample.org/start', finalUrl:'https://example.org.test/file.zip' })
+  await turn()
+  assert.deepEqual(b.actions,[['pause',35]])
+  assert.equal(b.ports.length,1)
+  b.ports[0].onMessage.emit({ type:'fallback' })
+  await turn()
+  assert.deepEqual(b.actions,[['pause',35],['resume',35]])
+})
+
+test('adding an exclusion during a handoff releases the matching browser transfer', async () => {
+  const b = browser()
+  b.create()
+  b.create({ id:32, finalUrl:'https://files.example/archive.zip' })
+  await turn()
+  b.storage.onChanged.emit({ sites:{ newValue:['cdn.example.org'] } },'local')
+  await turn()
+  assert.deepEqual(b.ports[0].messages.map(m=>m.type),['offer','abort'])
+  assert.equal(b.ports[1].disconnected, undefined)
+  assert.deepEqual(b.actions,[['pause',31],['pause',32],['resume',31]])
+})
+
+test('explicit send is independent of automatic capture and waits for native acceptance', async () => {
+  const b = browser({ enabled:false, sites:['example.org'] })
+  const result = b.send(fixture.finalUrl)
+  const [port] = b.ports
+  assert.deepEqual(port.messages,[{type:'offer',url:'https://cdn.example.org/archive.zip',filename:'',total:0,mime:''}])
+  assert.equal((await b.send(fixture.finalUrl)).ok,false)
+  assert.equal(b.ports.length,1)
+  port.onMessage.emit({type:'ready'})
+  await turn()
+  assert.deepEqual(port.messages[1],{type:'commit'})
+  port.onMessage.emit({type:'accepted'})
+  assert.equal((await result).ok,true)
+  assert.equal(port.disconnected,true)
+  assert.equal(b.timers.size,0)
+  assert.deepEqual(b.actions,[])
+})
+
+test('manual requests reject malformed, active and private inputs, and never start a fallback download', async () => {
+  const b = browser()
+  for (const bad of [null,42,'', 'http:bad', 'file:///tmp/out', 'data:text/html,no', 'https://user:secret@files.example/doc.pdf',
+    'https://files.example/installer.exe','https://example.org/'+'f'.repeat(16384)]) {
+    assert.equal((await b.send(bad)).ok,false)
+  }
+  for (const sender of [{url:'https://example.org'}, {url:b.runtime.getURL('popup.html'),tab:{incognito:true}}]) {
+    assert.equal(b.runtime.onMessage.emit({type:'send',url:fixture.url},sender,()=>assert.fail()),undefined)
+  }
+  assert.equal(b.ports.length,0)
+  const denied = b.send(fixture.finalUrl)
+  b.ports[0].onMessage.emit({type:'fallback'})
+  assert.equal((await denied).ok,false)
+  assert.deepEqual(b.ports[0].messages.map(m=>m.type),['offer','abort'])
+  const uncertain = b.send(fixture.finalUrl)
+  b.ports[1].onMessage.emit({type:'ready'})
+  await turn()
+  b.timeout(4000)
+  assert.match((await uncertain).message,/confirm/)
+  assert.deepEqual(b.actions,[])
+  assert.equal(b.timers.size,0)
+})
+
+test('the context menu is limited to file links and shows a result without writing the link to the toolbar', async () => {
+  const b = browser()
+  b.runtime.onInstalled.emit()
+  const menu = b.contextMenus.menu
+  assert.deepEqual(menu.contexts,['link'])
+  assert.deepEqual(menu.targetUrlPatterns,['https://*/*','http://*/*'])
+  const info = {menuItemId:menu.id,linkUrl:'https://files.example/sunset.png?token=secret#fragment'}
+  await b.contextMenus.onClicked.emit(info,{incognito:true})
+  await b.contextMenus.onClicked.emit({...info,menuItemId:'other'},{})
+  assert.equal(b.ports.length,0)
+  const pending = b.contextMenus.onClicked.emit(info,{})
+  await turn()
+  const [port] = b.ports
+  assert.equal(port.messages[0].url,'https://files.example/sunset.png?token=secret')
+  port.onMessage.emit({type:'ready'})
+  await turn()
+  port.onMessage.emit({type:'accepted'})
+  await pending
+  assert.equal(b.action.text,'✓')
+  assert.doesNotMatch(b.action.title,/files|secret/)
+  await b.contextMenus.onClicked.emit({...info,linkUrl:'javascript:void(0)'},{})
+  assert.equal(b.action.text,'!')
+  assert.equal(b.ports.length,1)
+  assert.deepEqual(b.actions,[])
 })

@@ -1,4 +1,9 @@
 import { fileArt, icon } from './icons.js'
+import { kindOf } from './kinds.mjs'
+
+const scheduledDate = new Intl.DateTimeFormat(undefined, {
+  month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
+})
 
 export function bytes(amount) {
   if (!Number.isFinite(amount) || amount < 1) return '0 B'
@@ -34,6 +39,9 @@ function details(node, item, mini) {
   const { status, total, received, speed } = item
   const size = bytes(received) + (total > 0 ? ' of ' + bytes(total) : '')
   const parts = []
+  if (status === 'scheduled') {
+    parts.push([scheduledDate.format(item.startAt), 'scheduledTime', 'clock'])
+  }
   if (status === 'queued') {
     parts.push([item.queuePosition ? 'Queued #' + item.queuePosition : 'Queued','waiting','queue'])
     if (received || total) parts.push([received ? size : bytes(total)])
@@ -56,6 +64,7 @@ function details(node, item, mini) {
       if (total > 0) parts.push([timeLeft(item)])
     } else if (!received) parts.push(['Connecting…'])
   }
+  if (!mini && item.organize && status === 'completed') parts.push([kindOf(item.name), '', 'folder'])
   if (!mini && item.browser && status !== 'error') parts.push(['Browser'])
   const content = JSON.stringify(parts)
   if (node.dataset.content === content) return
@@ -83,7 +92,15 @@ function actions(item, mini, desktop) {
   const add = (action, text, symbol) => buttons.push(
     '<button data-action="' + action + '" aria-label="' + text + '" title="' + text + '">' + icon(symbol) + '</button>')
   switch (item.status) {
-    case 'queued': case 'retrying': case 'downloading': add('pause', 'Pause', 'pause'); break
+    case 'scheduled':
+      add('startNow', 'Start now', 'play')
+      if (!mini) add('reschedule', 'Change start time', 'clock')
+      break
+    case 'queued':
+      if (!mini && item.queuePosition > 1) add('prioritize', 'Move to front of queue', 'first')
+      add('pause', 'Pause', 'pause')
+      break
+    case 'retrying': case 'downloading': add('pause', 'Pause', 'pause'); break
     case 'paused': add('resume', 'Resume', 'play'); break
     case 'completed':
       if (desktop) add('show','Show in folder','folder')
@@ -91,7 +108,7 @@ function actions(item, mini, desktop) {
     default: add('retry','Retry download','retry')
   }
   if (!mini) {
-    if (isActive(item)) add('cancel','Cancel download','close')
+    if (isActive(item) || item.status === 'scheduled') add('cancel','Cancel download','close')
     else add('remove','Remove from list','close')
   }
   return buttons.join('')
@@ -101,7 +118,9 @@ export const isActive = item => ['downloading','paused','queued','retrying'].inc
 
 function update(row, item, mini) {
   const { id, status, name } = item
-  if (row.dataset.status !== status || row.dataset.id !== id) {
+  const position = status === 'queued' && item.queuePosition > 1 ? 'later' : ''
+  if (row.dataset.status !== status || row.dataset.id !== id || row.dataset.position !== position) {
+    row.dataset.position = position
     row.dataset.id = id
     row.dataset.status = status
     row.className = (mini ? '' : 'item ') + status
@@ -144,7 +163,7 @@ function update(row, item, mini) {
   details(row.querySelector('.meta'), item, mini)
 }
 
-export function renderList(items, filter, mini, featured) {
+export function renderList(items, filter, mini, featured, query, kind) {
   const compactBar = document.getElementById('compactBar')
   compactBar.hidden = !mini
   if (mini) {
@@ -155,20 +174,31 @@ export function renderList(items, filter, mini, featured) {
     }
     return
   }
-  const groups = { all: items, active: items.filter(isActive), completed: items.filter(i => i.status === 'completed') }
+  const needle = query.trim().normalize().toLocaleLowerCase()
+  const results = items.filter(i => (!kind || kindOf(i.name) === kind) &&
+    (!needle || i.name.normalize().toLocaleLowerCase().includes(needle)))
+  const groups = {
+    all: results, active: results.filter(isActive),
+    scheduled: results.filter(i => i.status === 'scheduled').sort((a,b) => a.startAt - b.startAt),
+    completed: results.filter(i => i.status === 'completed')
+  }
   for (const tab of document.querySelectorAll('[data-tab]')) {
     tab.setAttribute('aria-pressed', filter === tab.dataset.tab)
     tab.querySelector('b').textContent = groups[tab.dataset.tab].length
   }
-  document.getElementById('clear').hidden = !groups.completed.length || filter === 'active'
+  const searching = !!(needle || kind)
+  document.getElementById('clear').hidden = searching || !groups.completed.length || !['all','completed'].includes(filter)
+  document.getElementById('pauseAll').hidden = searching || !groups.active.some(i => i.status !== 'paused')
+  document.getElementById('resumeAll').hidden = searching || !groups.active.some(i => i.status === 'paused')
   const current = groups[filter]
   const list = document.getElementById('list')
   const empty = document.getElementById('empty')
   empty.hidden = current.length > 0
   if (!current.length) {
-    const [heading, body] = {
+    const [heading, body] = searching ? ['No matches', 'Try another name, file type or tab.'] : {
       all: ['Your camp is ready', 'Drop a download link here or paste one with Ctrl + V.'],
       active: ['Nothing downloading', 'Start a new download to build up the fire.'],
+      scheduled: ['No scheduled downloads', 'Choose New download, then switch on Schedule for later.'],
       completed: ['No completed downloads', 'Finished downloads will appear here.']
     }[filter]
     empty.querySelector('h2').textContent = heading

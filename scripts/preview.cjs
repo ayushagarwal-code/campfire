@@ -4,7 +4,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 
 const root = path.join(__dirname, '../ui')
-const mime = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.woff2':'font/woff2',
+const mime = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.woff2':'font/woff2',
   '.svg':'image/svg+xml', '.png':'image/png', '.ogg':'audio/ogg' }
 
 http.createServer(async (req, res) => {

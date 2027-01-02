@@ -1,0 +1,57 @@
+#add{width:min(490px,94vw);max-height:calc(100dvh - 24px)}
+#addTitle{margin:0 38px 17px 0}
+#add .linkHeading,#duplicateRow,#scheduleRow,#add .saveLabel{
+  display:flex;align-items:center;justify-content:space-between;gap:8px
+}
+#add .saveLabel{font-size:14px;font-weight:800}
+#importLinks{font-size:13px;color:var(--bright);gap:6px;padding:3px 0}
+#importLinks:hover,#add .path button:hover{color:white}
+#importLinks .icon{width:16px;height:16px}
+#link,#startAt{
+  border:1px solid #51495e;border-radius:11px;background:var(--bg);font:650 14px/1.55 Nunito,system-ui,sans-serif;
+  color:inherit;outline:none;min-width:0
+}
+#link{
+  display:block;resize:vertical;width:100%;padding:10px 13px;margin:6px 0 0;min-height:66px;
+  max-height:32vh;scrollbar-width:thin;scrollbar-color:#655d73 transparent
+}
+#link::placeholder{color:#a49bb4}
+#link:focus,#startAt:focus{border-color:var(--accent);box-shadow:0 0 0 3px #ffa4661a}
+#add [aria-invalid=true]{border-color:#ee8282}
+#linkSummary,#scheduleHint,#categoryHint{font:650 13px/1.45 Nunito,system-ui,sans-serif;color:var(--dim)}
+#linkSummary{margin-top:6px}
+#linkSummary.warning{color:#ffca92}
+#duplicateRow,#scheduleRow{cursor:pointer}
+#duplicateRow{margin-top:10px}
+#add input[type=checkbox]{flex:none;margin-left:auto}
+#add .directory{margin:17px 0 0}
+#categoryHint{font-size:12px;text-align:right}
+#add .path{height:42px}
+#scheduleRow{border-top:1px solid var(--line);margin:18px 0 0;padding-top:16px}
+#scheduleRow .icon{width:17px;height:17px;color:var(--dim)}
+#scheduleRow:has(:checked) .icon{color:var(--accent)}
+#scheduleTime{margin:14px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 18px}
+#startAt{padding:7px 11px;width:100%}
+#startAt::-webkit-calendar-picker-indicator{cursor:pointer}
+#scheduleHint{grid-column:1/-1}
+#editingFile{font-size:15px;font-weight:750;overflow-wrap:anywhere;unicode-bidi:isolate;color:var(--dim)}
+#add footer{margin-top:22px}
+@media (max-height:650px){
+  #add{padding-block:16px}
+  #add .dismiss[data-icon]{top:14px}
+  #addTitle,#add .directory,#scheduleRow,#scheduleTime,#add footer{margin-block:10px 0}
+  #addTitle{margin:0 38px 8px 0}
+  #scheduleRow{padding-top:10px}
+  #link{height:70px}
+  #add .path{height:38px}
+  #add footer{margin-top:14px}
+}
+@media (max-width:420px){
+  #add{padding:17px}
+  #add .dismiss[data-icon]{top:14px;right:16px}
+  #addTitle{font-size:21px}
+  #scheduleTime{grid-template-columns:1fr}
+  #add footer{flex-wrap:wrap;gap:8px}
+  #add footer button{font-size:13px;padding-inline:10px}
+  #add #submitIcon{display:none}
+}

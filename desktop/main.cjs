@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, screen, shell, clipboard, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, screen, shell, clipboard, powerMonitor, safeStorage } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -9,6 +9,9 @@ const { once } = require('node:events');
 const { listenBrowser } = require('./browser.cjs');
 const { normalizeLimits } = require('./limits.cjs');
 const { createManager } = require('./downloads.cjs');
+const { changeCamp } = require('../ui/camp.mjs');
+const { createTray } = require('./tray.cjs');
+const { destinationFor } = require('./folders.cjs');
 const { createUpdater, cleanupStale } = require('./updates.cjs');
 const { loginPreference, appId, argument } = require('./startup.cjs');
 const { loadHistory, updateHistory, publicItem, saveHistory } = require('./history.cjs');
@@ -70,11 +73,14 @@ async function start() {
   const win = createWindow();
   let restore = null;
   let closing = false;
+  let installing = false;
   let lastWrite = Promise.resolve();
   const windowsBuild = app.isPackaged && process.platform === 'win32';
   const directory = path.join(app.getPath('userData'), 'updates');
   const extension = path.join(process.resourcesPath, 'extension');
   let browser = null;
+  let tray = null;
+  let quitting = false;
   const updater = createUpdater({ currentVersion: app.getVersion(), directory, onChange: notify });
   const hasActive = () => history.items.some(item => ['downloading', 'paused', 'queued', 'retrying'].includes(item.status));
 
@@ -88,7 +94,8 @@ async function start() {
   function snapshot() {
     return {
       items: history.items.map(publicItem), limits: history.limits, browserResume: history.browserResume,
-      folder: history.folder, marshmallows: history.marshmallows,
+      camp: history.camp, trayAvailable: !!tray, closeToTray: !!tray && history.closeToTray,
+      folder: history.folder, organize: history.organize, marshmallows: history.marshmallows,
       mini: Boolean(restore), maximized: !restore && win.isMaximized(), startup,
       version: app.getVersion(), update: updater.state(), windowsBuild, automatic: history.automatic,
       extensionFolder: windowsBuild ? extension : null
@@ -96,11 +103,14 @@ async function start() {
   }
 
   function notify() {
-    if (!win.isDestroyed()) win.webContents.send('campfire:change', snapshot());
+    if (win.isDestroyed()) return;
+    tray?.update({ items: history.items, mini: !!restore, visible: win.isVisible() });
+    win.webContents.send('campfire:change', snapshot());
   }
 
   const manager = createManager({
-    getDirectory: () => history.folder,
+    getDirectory: () => history.folder, getOrganize: () => history.organize, destinationFor,
+    canStartScheduled: () => !installing,
     initialItems: history.items, limits: history.limits, checkDirectory: ensureFolder,
     onChange(items, dirty) {
       if (updateHistory(history, items) || dirty) persist();
@@ -112,7 +122,7 @@ async function start() {
   async function install() {
     if (!windowsBuild) throw new Error('Updates require a packaged Windows app.');
     if (hasActive()) throw new Error('Finish or cancel your active downloads before installing.');
-    closing = true;
+    closing = installing = true;
     try {
       await persist();
       await fs.copyFile(file, file + '.before-update');
@@ -126,7 +136,8 @@ async function start() {
       child.unref();
       win.destroy();
     } catch (error) {
-      closing = false;
+      closing = installing = false;
+      manager.checkSchedule();
       if (updater.state().status === 'error') throw error;
       throw new Error('Could not safely start the installer. Your current installation is still open.');
     }
@@ -158,6 +169,46 @@ async function start() {
     notify();
   }
 
+  function reveal() {
+    if (!win.isVisible()) win.show();
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+
+  function show() {
+    if (closing || win.isDestroyed()) return;
+    if (restore) toggleMini();
+    reveal();
+  }
+
+  if (windowsBuild) {
+    tray = createTray({
+      Tray, Menu, icon: path.join(__dirname, '../ui/assets/icon.ico'), show,
+      hide() { if (!closing) win.hide(); },
+      toggleMini() { if (!closing) { toggleMini(); reveal(); } },
+      pauseAll() { if (!closing) manager.pauseAll(); },
+      resumeAll() { if (!closing) manager.resumeAll(); },
+      quit() {
+        if (closing) return;
+        quitting = true;
+        if (hasActive()) reveal();
+        win.close();
+      }
+    });
+    if (tray) {
+      const beforeQuit = () => { quitting = true; };
+      app.on('before-quit', beforeQuit);
+      win.once('closed', () => {
+        app.removeListener('before-quit', beforeQuit);
+        tray.destroy();
+        tray = null;
+      });
+      win.on('show', notify);
+      win.on('hide', notify);
+      tray.update({ items: history.items, mini: false, visible: win.isVisible() });
+    }
+  }
+
   win.on('maximize', notify);
   win.on('unmaximize', notify);
   win.on('focus', () => {
@@ -167,6 +218,10 @@ async function start() {
   win.on('close', async event => {
     event.preventDefault();
     if (closing) return;
+    if (tray && history.closeToTray && !quitting) {
+      win.hide();
+      return;
+    }
     closing = true;
     const active = hasActive();
     if (active) {
@@ -178,7 +233,7 @@ async function start() {
         buttons: ['Stay in Campfire', 'Save and quit'], defaultId: 0, cancelId: 0, noLink: true
       });
       if (response !== 1) {
-        closing = false;
+        closing = quitting = false;
         return;
       }
     }
@@ -236,11 +291,44 @@ async function start() {
         startup = login.read();
         notify();
         break;
+      case 'hideToTray':
+        if (tray) win.hide();
+        break;
+      case 'closeToTray':
+        if (!tray || typeof value !== 'boolean') throw new Error('The system tray is unavailable.');
+        history.closeToTray = value;
+        persist();
+        notify();
+        break;
+      case 'companion': case 'weather': case 'unlock':
+        changeCamp(history, action, value);
+        persist();
+        notify();
+        break;
+      case 'organize':
+        if (typeof value !== 'boolean') throw new Error('Invalid folder preference.');
+        history.organize = value;
+        persist();
+        notify();
+        break;
+      case 'inspect': return manager.inspect(value);
+      case 'addBatch': {
+        await ensureFolder(history.folder);
+        if (closing) throw new Error('Campfire is closing.');
+        const batch = manager.addBatch(value);
+        if (!batch.added) throw new Error('All of these links are already in progress or scheduled.');
+        await lastWrite.catch(() => { throw new Error('The batch was added but could not be saved. Check your disk space.'); });
+        return { ...snapshot(), batch };
+      }
+      case 'pauseAll': case 'resumeAll':
+        manager[action]();
+        break;
       case 'add': case 'retry':
         await ensureFolder(history.folder);
         if (closing) throw new Error('Campfire is closing.');
         manager[action](value);
         break;
+      case 'startNow': case 'reschedule': case 'prioritize':
       case 'pause': case 'resume': case 'cancel': case 'remove':
         manager[action](value);
         break;
@@ -289,9 +377,7 @@ async function start() {
 
   app.on('second-instance', (_event, argv) => {
     if (argv.includes(argument) || argv.includes(fromBrowser)) return;
-    if (restore) toggleMini();
-    if (win.isMinimized()) win.restore();
-    win.focus();
+    show();
   });
   if (process.argv.includes(argument) || process.argv.includes(fromBrowser)) toggleMini();
   if (windowsBuild) {
@@ -313,6 +399,8 @@ async function start() {
   }
   await win.loadURL(pageURL);
   manager.startPending();
+  powerMonitor.on('resume', manager.checkSchedule);
+  win.once('closed', () => powerMonitor.removeListener('resume', manager.checkSchedule));
   if (windowsBuild) {
     cleanupStale(directory).catch(() => console.warn('Could not clean the update cache.'));
     const check = () => {

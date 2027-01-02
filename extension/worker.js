@@ -4,6 +4,8 @@
 // cookies, request headers, referrers, tab access or the local download path.
 const nativeHost = 'app.campfire.downloads'
 const pending = new Map()
+const menuID = 'campfire-download'
+const manual = new Set()
 // Let the browser handle common active file types without launching the app.
 // Campfire also validates the final server response, name, MIME and file bytes.
 const browserOnly = /\.(?:exe|msi|msix|appx|com|bat|cmd|scr|ps1|hta|js|vbs|lnk|reg|html?|svg|crx|xpi)$/i
@@ -82,13 +84,23 @@ function stillPaused(item, request) {
     (!request.total || request.total === now.total)
 }
 
+function excluded(item, sites) {
+  if (!Array.isArray(sites) || !sites.length) return false
+  return [item?.url, item?.finalUrl].some(value => {
+    const host = directURL(value)?.hostname.replace(/\.$/, '')
+    return host && sites.some(site => host === site || host.endsWith('.' + site))
+  })
+}
+
 async function capture(id, task) {
   let accepted = false
   try {
-    if (!(await chrome.storage.local.get({ enabled: true })).enabled) return
+    const { enabled, sites } = await chrome.storage.local.get({ enabled: true, sites: [] })
+    if (!enabled) return
     // The onCreated snapshot may be stale by the time the worker wakes up.
     const current = await find(id)
-    if (!offer(current) || current.paused || task.stopped) return
+    task.item = current
+    if (!offer(current) || current.paused || task.stopped || excluded(current, sites)) return
     await chrome.downloads.pause(id)
     task.ownsPause = true
     let paused = await find(id)
@@ -98,7 +110,8 @@ async function capture(id, task) {
       paused = await find(id)
     }
     const request = offer(paused)
-    if (!request || !paused.paused || task.stopped) return
+    task.item = paused
+    if (!request || !paused.paused || task.stopped || excluded(paused, sites)) return
     task.channel = connect()
     await task.channel.ask(request, 'ready', 15000)
 
@@ -142,9 +155,12 @@ chrome.downloads.onChanged.addListener(delta => {
 })
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || changes.enabled?.newValue !== false) return
+  if (area !== 'local') return
+  const disabled = changes.enabled?.newValue === false
+  const sites = changes.sites?.newValue
+  if (!disabled && !sites?.length) return
   for (const task of pending.values()) {
-    if (task.canceling) continue
+    if (task.canceling || (!disabled && task.item && !excluded(task.item, sites))) continue
     task.stopped = true
     task.channel?.close(true)
   }
@@ -163,8 +179,66 @@ async function check() {
   }
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, respond) => {
-  if (message?.type !== 'check') return
-  check().then(respond)
-  return true
+// A manual send does not create a browser download. If the link is protected,
+// redirecting or unsupported, the user can still use the original site.
+async function sendLink(value) {
+  const url = directURL(value)
+  if (!url || !/^https?:\/\//i.test(value.trim()) || browserOnly.test(url.pathname)) {
+    return { ok: false, message: 'Use a direct HTTP or HTTPS file link. Open installers and scripts in your browser.' }
+  }
+  if (manual.has(url.href)) return { ok: false, message: 'Campfire is already checking this link.' }
+  manual.add(url.href)
+  let channel, committed = false, accepted = false
+  try {
+    channel = connect()
+    await channel.ask({ type: 'offer', url: url.href, filename: '', mime: '', total: 0 }, 'ready', 15000)
+    committed = true
+    await channel.ask({ type: 'commit' }, 'accepted', 4000)
+    accepted = true
+    return { ok: true, message: 'Download added to Campfire.' }
+  } catch {
+    return { ok: false, message: committed
+      ? 'Could not confirm the transfer. Check Campfire before trying again.'
+      : 'Campfire could not accept this link. Check the app connection or download from the original site.' }
+  } finally {
+    manual.delete(url.href)
+    channel?.close(!accepted)
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: menuID, title: 'Download with Campfire', contexts: ['link'],
+      targetUrlPatterns: ['https://*/*', 'http://*/*']
+    })
+  })
+})
+
+// Only the outcome is displayed on the toolbar. Never include the URL.
+async function mark(result) {
+  const text = result ? (result.ok ? '✓' : '!') : '…'
+  const title = 'Campfire · ' + (result?.message || 'Checking link…')
+  await Promise.all([
+    chrome.action.setTitle({ title }),
+    chrome.action.setBadgeText({ text }),
+    chrome.action.setBadgeBackgroundColor({ color: result && !result.ok ? '#C04048' : '#8B4525' })
+  ]).catch(() => {})
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== menuID || !tab || tab.incognito) return
+  await mark()
+  await mark(await sendLink(info.linkUrl))
+})
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type === 'check') {
+    check().then(respond)
+    return true
+  }
+  if (message?.type === 'send' && sender.url === chrome.runtime.getURL('popup.html') && !sender.tab?.incognito) {
+    sendLink(message.url).then(respond)
+    return true
+  }
 })

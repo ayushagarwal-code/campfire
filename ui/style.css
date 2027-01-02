@@ -339,3 +339,109 @@ dialog{scrollbar-width:thin;scrollbar-color:#655d73 transparent}
   #transferTitle{margin-bottom:4px}
   .limitRow{padding-block:8px}
 }
+
+/* Search, queue management and scheduled items */
+.listTools{margin-left:auto;display:flex;align-items:center;gap:4px}
+.listTools button,#endSearch{height:32px;width:32px;border-radius:9px;flex:none;color:var(--dim)}
+.listTools button:hover,#endSearch:hover,#find[aria-expanded=true]{color:var(--bright);background:#36303f}
+.listTools button .icon,#endSearch .icon{width:17px;height:17px}
+.listTools #clear{width:auto;padding:0 8px;margin:0}
+#searchBar{display:flex;align-items:center;gap:10px;margin:-3px 0 16px}
+#searchBar .field{height:38px;flex:1;min-width:0;margin:0;background:var(--surface)}
+#searchBar input{font-size:14px}
+#searchBar select{padding:0 12px;font:inherit;font-size:14px;font-weight:750;color:inherit;background:var(--surface);height:38px;border:1px solid #4a4555;border-radius:10px;cursor:pointer}
+.scheduledTime{color:#d9c4ff;font-weight:750}
+.scheduled .buttons [data-action=startNow],#resumeAll{color:var(--green)}
+.scheduled .buttons [data-action=reschedule]{color:#d9c4ff}
+.organizeRow{gap:16px}
+.organizeRow input{flex:none}
+#preferences{max-height:calc(100dvh - 24px)}
+#preferences .switches label{gap:12px}
+#preferences .switches input{flex:none}
+@media(max-width:895px){
+  .listTools #clear{width:32px;padding:0}
+  #clear span:last-child{display:none}
+  nav{gap:17px}
+}
+@media(max-width:675px){
+  nav{flex-wrap:wrap;gap:2px 18px;height:auto;padding-top:7px}
+  nav>button{height:38px}
+  .listTools{width:100%;justify-content:flex-end;padding:4px 0}
+  #find{margin-right:auto}
+  #find:after{content:"Search";font-size:13px}
+  .listTools #find{width:auto;padding:0 7px}
+  nav>button{font-size:13px;gap:4px}
+  nav b{min-width:17px;font-size:11px;padding:1px 4px}
+}
+@media(max-width:590px){
+  .item:has(.buttons button:nth-child(3)) .summary{padding-right:91px}
+  #searchBar{gap:4px}
+  #searchBar .field{gap:6px;padding:0 6px}
+  #searchBar select{font-size:13px;padding:0 4px}
+}
+@media(max-width:445px){
+  nav{column-gap:12px;justify-content:space-between}
+  nav b{display:none}
+  nav>button{font-size:clamp(11px,3.55vw,14px)}
+}
+
+/* Campsite catalog, milestones and statistics */
+#collection{width:min(546px,94vw);max-height:calc(100dvh - 26px);text-align:left;padding:24px}
+.campTitle,.balance,#campTabs,.campSubtitle,#weather,.badgeRow{display:flex;align-items:center}
+#collection h2,#collection h3{margin:0}
+#collection h3{font-size:17px;font-weight:900;letter-spacing:-.25px}
+#collection p{font-size:13px;line-height:1.45;margin:5px 0 14px}
+.campTitle{gap:13px;padding-right:43px;justify-content:space-between;min-height:35px}
+#collection .mallow{width:21px;height:21px;filter:none}
+.balance{gap:5px;color:#ffdda7;background:#352830;border:1px solid #6b4d3f;border-radius:11px;padding:5px 10px}
+#campTabs,#weather{padding:4px;gap:3px;background:#191722;border-radius:12px}
+#campTabs{margin:18px 0}
+#campTabs button,#weather button{flex:1;height:34px;color:var(--dim);border-radius:8px;font-size:14px;padding:0 8px}
+#campTabs button[aria-pressed=true],#weather button[aria-pressed=true]{background:#433640;color:#ffc38c}
+#campTabs button:hover,#weather button:hover{color:white}
+.campSubtitle{justify-content:space-between}
+#solo{font-size:13px;color:var(--bright)}
+#visitors,#statGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:17px}
+.visitor{border-radius:15px;border:1px solid #484053;display:grid;align-items:center;grid-template-columns:45% 1fr;
+  padding:12px 10px;gap:7px;background:radial-gradient(circle at 20% 45%,#4d3e60,transparent 64%),#211e2c}
+.visitor:nth-child(1){background:radial-gradient(circle at 20% 45%,#354c48,transparent 64%),#211e2c}
+.visitor:nth-child(3){background:radial-gradient(circle at 20% 45%,#384164,transparent 64%),#211e2c}
+.visitor:nth-child(4){background:radial-gradient(circle at 20% 45%,#623636,transparent 64%),#211e2c}
+.visitor:has([aria-pressed=true]){border-color:#80c7ab}
+.visitor canvas{grid-row:span 2;width:100%;image-rendering:pixelated}
+.visitor b,.visitor small,.badgeRow small,#statGrid span{display:block}
+.visitor b{font-weight:900;font-size:16px}
+.visitor small,.badgeRow small,#statGrid span{color:var(--dim);font-size:13px;font-weight:650}
+.visitor button{background:#3d3849;border-radius:9px;padding:6px 7px;font-size:13px;gap:4px;color:#e6dfea;min-height:32px}
+#collection .visitor .mallow,.visitor .icon{width:16px;height:16px}
+.visitor button.affordable{background:#ffb67c;color:#381d19}
+.visitor button[aria-pressed=true]{color:var(--green);background:#253435}
+.visitor button:hover{filter:brightness(1.12)}
+#weather{margin:8px 0}
+#weather button{font-size:13px}
+#collection #skyHint{margin:4px 0}
+#collection footer{margin-top:17px}
+#collection button.primary{width:auto;margin-top:0}
+.badgeRow{gap:13px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--dim)}
+.badgeRow>div{border-radius:12px;background:#393446;width:38px;height:38px;display:grid;place-items:center;flex:none}
+.badgeRow b{margin-left:auto;white-space:nowrap;font-size:13px}
+.badgeRow:last-child{border-bottom:0}
+.badgeRow.unlocked{color:#fff6eb}
+.badgeRow.unlocked>div{background:#55362f;color:#ffc47e}
+.badgeRow.unlocked b{color:var(--green)}
+#statGrid{margin-top:12px}
+#statGrid>div{padding:15px;background:var(--bg);border:1px solid #41394a;border-radius:12px}
+#statGrid b{font-weight:950;font-size:23px;letter-spacing:-.5px;color:var(--bright)}
+@media(max-width:510px){
+  #collection{padding:18px}
+  #collection h2{font-size:19px}
+  .campTitle{gap:5px}
+  #campTabs button,#weather button{min-width:0;padding:0 3px;font-size:12px}
+  #campTabs button:nth-child(2){flex:1.6}
+  #weather{flex-wrap:wrap}
+  #weather button{flex:1 1 29%}
+  .visitor{display:flex;flex-direction:column;text-align:center}
+  .visitor canvas{width:78px}
+  .visitor button{width:100%}
+  #statGrid>div{padding:11px}
+}

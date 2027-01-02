@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Campfire</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="add.css">
   <link rel="icon" href="assets/fire.svg">
   <script src="app.js" type="module"></script>
 </head>
@@ -20,13 +21,14 @@
         <div class="brand"><img src="assets/fire.svg" draggable="false" alt="">Campfire</div>
         <div class="tools">
           <button id="quickAdd" class="glass" aria-label="New download" data-icon="plus"></button>
-          <button id="rewards" class="glass" aria-label="Toasted marshmallows"><span data-mallow></span><span id="earned">0</span></button>
+          <button id="rewards" class="glass" aria-label="Marshmallow shop, companions and statistics"><span data-mallow></span><span id="earned">0</span></button>
           <button id="sound" class="glass" aria-label="Turn on campfire sounds" data-icon="quiet"></button>
           <button id="compact" class="glass" aria-label="Mini mode" data-icon="small"></button>
           <button id="settings" class="glass" aria-label="Settings" data-icon="setting"></button>
           <button id="quickClose" class="glass" aria-label="Close Campfire" data-icon="close" data-action="close"></button>
         </div>
         <div class="windows desktop-only">
+          <button id="hideTray" hidden data-action="hideToTray" aria-label="Hide to system tray" title="Hide to system tray" data-icon="tray"></button>
           <button data-action="minimize" aria-label="Minimize" data-icon="minus"></button>
           <button id="maximize" data-action="maximize" aria-label="Maximize" data-icon="maximize"></button>
           <button data-action="close" aria-label="Close" data-icon="close"></button>
@@ -52,9 +54,22 @@
       <nav aria-label="Filter downloads">
         <button data-tab="all" aria-pressed="true">All <b>0</b></button>
         <button data-tab="active" aria-pressed="false">Active <b>0</b></button>
+        <button data-tab="scheduled" aria-pressed="false">Scheduled <b>0</b></button>
         <button data-tab="completed" aria-pressed="false">Completed <b>0</b></button>
-        <button id="clear" hidden><span data-icon="erase"></span>Clear completed</button>
+        <div class="listTools">
+          <button id="find" aria-label="Search and filter downloads" title="Search and filter (Ctrl+F)" aria-controls="searchBar" aria-expanded="false" data-icon="search"></button>
+          <button id="pauseAll" hidden data-action="pauseAll" aria-label="Pause all active downloads" title="Pause all active downloads" data-icon="pause"></button>
+          <button id="resumeAll" hidden data-action="resumeAll" aria-label="Resume all paused downloads" title="Resume all paused downloads" data-icon="play"></button>
+          <button id="clear" hidden aria-label="Clear all completed downloads" title="Clear all completed downloads"><span data-icon="erase"></span><span>Clear completed</span></button>
+        </div>
       </nav>
+      <div id="searchBar" role="search" hidden>
+        <div class="field"><span data-icon="search"></span>
+          <input id="search" type="search" aria-label="Search by filename" placeholder="Search filenames" autocomplete="off" spellcheck="false">
+        </div>
+        <select id="kind" aria-label="Filter by file type"><option value="">All types</option></select>
+        <button id="endSearch" aria-label="Clear filters and close search" title="Close search (Esc)" data-icon="close"></button>
+      </div>
       <div id="list" aria-label="Download list"></div>
       <section id="empty" hidden>
         <div class="embers"><img src="assets/fire.svg" alt=""></div>
@@ -64,24 +79,42 @@
     </main>
     <div id="compactBar" hidden></div>
     <div id="message" role="status" hidden></div>
-    <div id="drop" hidden>Drop a link to start</div>
+    <div id="drop" hidden>Drop links to add downloads</div>
   </div>
   <dialog id="add" aria-labelledby="addTitle">
     <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
     <h2 id="addTitle">New download</h2>
     <form novalidate>
-      <label for="link">Download link</label>
-      <div class="field"><span data-icon="link"></span><input type="url" placeholder="https://example.com/file.zip" id="link" autocomplete="off" spellcheck="false" required autofocus></div>
-      <p class="hint desktop-only">Use a direct link to a file you trust.</p>
-      <div class="web-only">
-        <p class="hint">Links simulate a download in this preview. The Windows app saves real files.</p>
-        <button id="example" type="button">Use a sample link</button>
+      <div id="newLinks">
+        <div class="linkHeading">
+          <label for="link">Download links</label>
+          <button id="importLinks" type="button"><span data-icon="folder"></span>Import .txt</button>
+          <input type="file" id="importFile" accept=".txt,text/plain" hidden>
+        </div>
+        <textarea id="link" placeholder="https://example.com/file.zip" rows="3" autocomplete="off" spellcheck="false" autocapitalize="off" required autofocus aria-describedby="linkSummary addError"></textarea>
+        <p id="linkSummary" aria-live="polite"></p>
+        <label id="duplicateRow" hidden>Include links already in progress<input type="checkbox" id="allowDuplicates"></label>
+        <div class="web-only">
+          <p class="hint">Links simulate a download in this preview. The Windows app saves real files.</p>
+          <button id="example" type="button">Use a sample link</button>
+        </div>
+        <div class="desktop-only directory">
+          <div class="saveLabel">Save to <small id="categoryHint" hidden>Organized by file type</small></div>
+          <div class="path"><span data-icon="folder"></span><span class="folder"></span><button type="button" data-action="chooseFolder">Change</button></div>
+        </div>
+        <label id="scheduleRow" for="scheduleLater">
+          <span data-icon="clock"></span>Schedule for later
+          <input type="checkbox" id="scheduleLater" aria-controls="scheduleTime">
+        </label>
       </div>
-      <div class="desktop-only directory"><label>Save to</label>
-        <div class="path"><span data-icon="folder"></span><span class="folder"></span><button type="button" data-action="chooseFolder">Change</button></div>
+      <div id="editingFile" hidden></div>
+      <div id="scheduleTime" hidden>
+        <label for="startAt">Start time</label>
+        <input type="datetime-local" id="startAt" aria-describedby="scheduleHint addError">
+        <p id="scheduleHint">Local time. Missed downloads start when Campfire reopens.</p>
       </div>
-      <p class="error" role="alert"></p>
-      <footer><button class="dismiss secondary" type="button">Cancel</button><button class="primary" type="submit"><span data-icon="download"></span>Start download</button></footer>
+      <p id="addError" class="error" role="alert"></p>
+      <footer><button class="dismiss secondary" type="button">Cancel</button><button class="primary" type="submit"><span id="submitIcon" data-icon="download"></span><span id="submitText">Start download</span></button></footer>
     </form>
   </dialog>
   <dialog id="preferences" aria-labelledby="prefTitle">
@@ -99,6 +132,8 @@
       <button id="setupBrowser">Set up</button>
     </div>
     <div class="switches">
+      <label for="organize" class="organizeRow"><span>Organize by file type<small>Save new files in subfolders such as Images or Archives.</small></span><input type="checkbox" id="organize"></label>
+      <label id="trayRow" hidden><span>Close to system tray<small>Keep downloading in the background. Use the tray menu to quit.</small></span><input type="checkbox" id="traySetting"></label>
       <label id="startupRow" hidden><span>Start with Windows<small>Open in mini mode when you sign in</small></span><input type="checkbox" id="startupSetting"></label>
       <label>Campfire sounds <input type="checkbox" id="audioSetting"></label>
       <label>Reduce motion <input type="checkbox" id="motionSetting"></label>
@@ -163,7 +198,7 @@
   <dialog id="browserSetup" aria-labelledby="browserTitle">
     <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
     <h2 id="browserTitle">Browser downloads</h2>
-    <p class="hint">Set up once in each browser. Campfire takes direct file links and leaves protected downloads in your browser.</p>
+    <p class="hint">Already connected? Reload the unpacked extension after updating to get the new right-click action and site exceptions.</p>
     <ol>
       <li>Open <code>chrome://extensions</code> in Chrome or <code>edge://extensions</code> in Edge.</li>
       <li>Turn on <strong>Developer mode</strong> and choose <strong>Load unpacked</strong>.</li>
@@ -181,10 +216,25 @@
   </dialog>
   <dialog id="collection" aria-labelledby="collectionTitle">
     <button class="dismiss" aria-label="Close dialog" data-icon="close"></button>
-    <div data-mallow></div>
-    <h2 id="collectionTitle"></h2>
-    <p>Every finished download toasts one marshmallow. You keep them even after clearing your list.</p>
-    <button class="dismiss primary">Back to camp</button>
+    <div class="campTitle"><h2 id="collectionTitle">Your campsite</h2><span class="balance"><span data-mallow></span><b id="balance"></b></span></div>
+    <div id="campTabs" aria-label="Campsite sections" role="group">
+      <button data-section="shop" aria-pressed="true">Shop</button>
+      <button data-section="awards" aria-pressed="false">Achievements</button>
+      <button data-section="stats" aria-pressed="false">Statistics</button>
+    </div>
+    <section id="shop">
+      <div class="campSubtitle"><h3>Companions</h3><button id="solo">Camp solo</button></div>
+      <p>Each finished file earns one marshmallow. Unlock friends to join your raccoon.</p>
+      <div id="visitors"></div>
+      <h3>Weather</h3>
+      <div id="weather" role="group" aria-label="Weather"></div>
+      <p id="skyHint"></p>
+    </section>
+    <section id="awards" hidden><h3 id="badgeCount"></h3><div id="badgeList"></div></section>
+    <section id="stats" hidden><h3>Download statistics</h3><div id="statGrid"></div>
+      <p>Clearing your list keeps these totals. File sizes from earlier versions include only downloads still listed when you upgraded.</p>
+    </section>
+    <footer><button class="dismiss primary">Back to camp</button></footer>
   </dialog>
   <audio src="assets/woods.ogg" loop preload="none" id="woods"></audio>
 </body>

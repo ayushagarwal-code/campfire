@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { recordFile, restoreCamp } = require('../ui/camp.mjs');
 const { normalizeLimits } = require('./limits.cjs');
 
 async function loadHistory(file, defaultFolder, protection) {
@@ -29,7 +30,8 @@ async function loadHistory(file, defaultFolder, protection) {
     } else items.push(entry);
   }
   return {
-    limits: normalizeLimits(data?.limits), browserResume,
+    camp: restoreCamp(data?.camp, data?.marshmallows, items), closeToTray: data?.closeToTray === true,
+    limits: normalizeLimits(data?.limits), browserResume, organize: data?.organize === true,
     automatic: data?.automatic !== false,
     folder: typeof data?.folder === 'string' && path.isAbsolute(data.folder) ? data.folder : defaultFolder,
     marshmallows: Number.isSafeInteger(data?.marshmallows) && data.marshmallows >= 0 ? data.marshmallows : 0,
@@ -47,19 +49,22 @@ function updateHistory(history, items) {
 
   const completed = new Set(previous.filter(item => item.status === 'completed').map(item => item.id));
   for (const item of items) {
-    if (item.status === 'completed' && !completed.has(item.id)) history.marshmallows++;
+    if (item.status === 'completed' && !completed.has(item.id)) {
+      history.marshmallows++;
+      if (history.camp) recordFile(history.camp.stats, item);
+    }
   }
   return true;
 }
 
 // Never pass source links or local file paths to the page.
 function publicItem({ id, browser, name, received, speed, total, createdAt, completedAt, status, error,
-  connections, resumable, retryCount, retryAt, queuePosition }) {
+  connections, resumable, retryCount, retryAt, queuePosition, startAt, organize }) {
   return { id, ...(browser ? { browser: true } : {}), name, received, speed, total, createdAt, completedAt,
-    status, error, connections, resumable, retryCount, retryAt, queuePosition };
+    status, error, connections, resumable, retryCount, retryAt, queuePosition, startAt, organize: organize === true };
 }
 
-async function saveHistory(file, { folder, marshmallows, items, automatic = true, limits, browserResume = false }, protection) {
+async function saveHistory(file, { folder, marshmallows, items, automatic = true, limits, browserResume = false, organize = false, camp, closeToTray = false }, protection) {
   const remember = browserResume && !!protection;
   const records = [];
   for (const item of items) {
@@ -75,12 +80,13 @@ async function saveHistory(file, { folder, marshmallows, items, automatic = true
       } else record.url = item.url;
       record.directory = item.directory;
       if (item.status !== 'canceled') record.partial = item.partial;
-      record.resumeOnOpen = ['paused','downloading','retrying','queued'].includes(item.status);
+      if (item.status === 'paused') record.pauseOrder = item.pauseOrder;
+      record.resumeOnOpen = ['paused','downloading','retrying','queued','scheduled'].includes(item.status);
     }
     records.push(record);
   }
   const tmp = file + '.tmp';
-  const state = { folder, marshmallows, automatic, limits: normalizeLimits(limits), browserResume: remember, items: records };
+  const state = { folder, marshmallows, camp, closeToTray: closeToTray === true, automatic, organize: organize === true, limits: normalizeLimits(limits), browserResume: remember, items: records };
   await fs.writeFile(tmp, JSON.stringify(state), { mode: 0o600, flush: true });
   await fs.rename(tmp, file);
 }

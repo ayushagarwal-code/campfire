@@ -1,6 +1,6 @@
 # Publishing Campfire for Windows
 
-The [release workflow](.github/workflows/release.yml) builds stable version tags on Windows. A push to `main` alone does not release an update. Versions 0.1.0, 0.2.0 and 0.3.0 were released with detached update signatures and no Windows publisher certificate. All subsequent releases through this workflow require both Windows code signing and a matching Campfire update signature.
+The [release workflow](.github/workflows/release.yml) builds stable version tags on Windows. A push to `main` alone does not release an update. The workflow excludes v0.1.0, v0.2.0, v0.3.0 and v0.5.0. These releases use separately verified, detached Campfire update signatures and have no Windows publisher certificate. All subsequent releases through this workflow require both Windows code signing and a matching Campfire update signature.
 
 ## One-time publisher setup
 
@@ -34,15 +34,15 @@ Choose one provider. The workflow verifies the executable, the copy in the ZIP, 
 ## Ship a stable update
 
 1. On a clean, up-to-date `main`, run `npm ci`, `npm test` and `npm run smoke`. Preserve the product name, app ID, user data location and update public key. For schema changes, migrate prior profiles and test the migration with a disposable copy of real data.
-2. Update the version in `extension/manifest.json` to the planned version. Keep the same extension key and native host registration. Commit the manifest, then use `npm version patch` to create the matching version commit and tag. For example, the next patch after 0.3.0 is `v0.3.1`. Push the commit, then the exact tag.
+2. Update the version in `extension/manifest.json` to the planned version. Keep the same extension key and native host registration. Commit the manifest, then use `npm version patch` to create the matching version commit and tag. For example, the next patch after 0.5.0 is `v0.5.1`. Push the commit, then the exact tag.
 
    ```sh
    git push origin main
-   git push origin v0.3.1
+   git push origin v0.5.1
    ```
 
 3. Follow [Signed Windows release](https://github.com/ayushagarwal-code/campfire/actions/workflows/release.yml). Approve the environment if required. A fresh stable tag must match `package.json`. The workflow tests, packages, verifies Authenticode and timestamps, signs the version plus installer bytes, checks the signature, and publishes the GitHub release. If a step fails, fix the cause before retrying. Never substitute an unsigned release.
-4. On a Windows test account running the previous version, save a test download and note the folder, reward count, startup and sound settings. Use **Settings → Check for updates**. Verify that a paused transfer blocks installation, then finish it and choose **Restart and update**. Check the version, file contents, history, rewards, settings, profile backup and next sign-in.
+4. On a Windows test account running the previous version, save a test download and note the folder, reward count, startup and sound settings. Use **Settings → Check for updates**. Verify that a paused transfer blocks installation, then finish it and choose **Restart and update**. Check the version, file contents, history, schedules, marshmallow balance, companions, statistics, settings, profile backup and next sign-in. Reload the unpacked extension in Chrome or Edge and confirm its version. Set `INSTALLED_APP` to the path of the updated `Campfire.exe` and run `node scripts/productivity-smoke.cjs` to verify scheduling, folders and tray behavior.
 
 ## Update format
 
